@@ -9,6 +9,8 @@
     "preview": "vite preview --host 127.0.0.1",
     "test": "node --test tests/*.test.js",
     "benchmark:physics": "node scripts/benchmark-physics.mjs",
+    "assets:build": "node scripts/build-assets.mjs",
+    "assets:build:ktx2": "node scripts/build-assets.mjs --ktx2",
     "check:pages": "node scripts/check-pages-build.mjs"
   },
   "dependencies": {
@@ -17,6 +19,7 @@
     "firebase": "^13.5.1"
   },
   "devDependencies": {
+    "@gltf-transform/cli": "^4.5.1",
     "vite": "^8.4.6"
   }
 }
