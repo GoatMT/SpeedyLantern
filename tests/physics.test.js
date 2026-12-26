@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { createVehicle, stepVehicle, resolveBarrier, surfaceAt, FIXED_STEP } from '../src/physics/vehicle.js';
+import { createVehicle, stepVehicle, resolveBarrier, surfaceAt, FIXED_HZ, FIXED_STEP } from '../src/physics/vehicle.js';
 import { FixedClock, collidePractice, PRACTICE_BOUNDS } from '../src/physics/practice.js';
 
 function advance(vehicle, seconds, input, weather = 'dry') {
@@ -71,8 +71,10 @@ test('fixed clock is independent of frame rate and caps stalls', () => {
     for (let time = 0; time < 1 - 1e-8; time += frame) clock.advance(frame, () => n++);
     return n;
   }
-  assert.equal(count(1/60), 120);
-  assert.equal(count(1/30), 120);
+  assert.equal(FIXED_HZ, 240);
+  assert.equal(count(1/60), 240);
+  assert.equal(count(1/30), 240);
+  assert.equal(count(1/144), 240);
   const clock = new FixedClock(FIXED_STEP);
   assert.equal(clock.advance(20, () => {}), 12);
 });

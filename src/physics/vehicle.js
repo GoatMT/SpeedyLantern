@@ -1,7 +1,8 @@
 import { nearestCircuit } from './circuit.js';
 import { DEFAULT_TRACK, getTrack } from '../tracks.js';
 // SI units. Heading increases from world +X toward +Z.
-export const FIXED_STEP = 1 / 120;
+export const FIXED_HZ = 240;
+export const FIXED_STEP = 1 / FIXED_HZ;
 export const VEHICLES = Object.freeze({
   'SL-03': Object.freeze({ mass: 1320, wheelbase: 2.99, frontShare: 0.48, inertia: 2350,
     power: 430000, brake: 24500, grip: 1.31, aero: 1.12, drag: 0.68, maxSpeed: 78, steer: 0.50 }),

@@ -8,6 +8,7 @@
     "build": "vite build",
     "preview": "vite preview --host 127.0.0.1",
     "test": "node --test tests/*.test.js",
+    "benchmark:physics": "node scripts/benchmark-physics.mjs",
     "check:pages": "node scripts/check-pages-build.mjs"
   },
   "dependencies": {
