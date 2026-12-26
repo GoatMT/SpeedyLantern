@@ -45,6 +45,8 @@ The production site is in `dist/`. Relative asset paths support GitHub Pages rep
 
 Place this project at the root of its own GitHub repository. In Settings → Pages, choose GitHub Actions as the source. The included workflow builds and deploys on pushes to `main` and supports manual runs from Actions.
 
+If the published page is blank and DevTools reports a `main.js` 404, GitHub Pages is serving the unbuilt source. Set **Settings → Pages → Build and deployment → Source** to **GitHub Actions**, then run the **Deploy Speedy Lantern** workflow. Vite must build the project first; the workflow publishes `dist/` with the correct repository-relative asset paths.
+
 ## Firebase accounts, cloud saves and race alerts
 
 The web app uses the Firebase project `speedy-lantern`. Firebase Authentication uses email and password. Firestore stores one private progress document per account, and the Firestore rules restrict each account to its own document. Local saves continue to work if Firebase is offline or not configured.
@@ -82,7 +84,7 @@ The [Privacy & data page](public/privacy.html) explains local saves, Firebase ac
 5. Delete a test account. Confirm sign-in is rejected afterward and its cloud career is gone. Confirm the save is removed from the browser used for deletion.
 6. Check the deployed game on a desktop browser and a phone. Try touch steering, the tutorial, the circuit picker, page navigation, privacy link and an offline/reconnect cycle.
 
-The repository build and automated checks can be run locally with `npm test` and `npm run build`. Live account, cloud, push and deletion checks require the Firebase project and a deployed HTTPS site.
+The repository checks can be run locally with `npm test`, `npm run build` and `npm run check:pages`. The Pages workflow runs all three before deployment. Live account, cloud, push and deletion checks require the Firebase project and a deployed HTTPS site.
 
 ## Project layout
 
