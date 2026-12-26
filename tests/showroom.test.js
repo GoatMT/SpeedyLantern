@@ -28,6 +28,10 @@ test('every selectable venue builds its own 3D environment and releases it clean
       const environment = createShowroomScene(engine, track.id);
       assert.ok(environment.scene.getMaterialByName(track.name+' circuit accent'));
       assert.ok(environment.scene.getMeshByName('road surface'));
+      assert.ok(environment.scene.meshes.filter(mesh => mesh.name === 'track supporter').length >= 500,
+        `${track.name} should have spectators around its circuit`);
+      assert.ok(environment.scene.meshes.filter(mesh => mesh.name === 'trackside tree canopy').length >= 24,
+        `${track.name} should have trackside trees`);
       const laterAsset = MeshBuilder.CreateBox('late car asset', { size: 1 }, environment.scene);
       environment.environment.dispose();
       assert.equal(environment.scene.getMeshByName('road surface'), null);

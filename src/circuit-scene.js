@@ -129,9 +129,9 @@ export function createCircuitEnvironment(scene, trackId = DEFAULT_TRACK) {
     const r = side*barrierDistance;
     for (const h of [0.34, 0.68, 1.02]) ribbon('armco rail', r, r, h, h+0.16, rail);
   }
-  function box(name, x, y, z, width, height, depth, mat) {
+  function box(name, x, y, z, width, height, depth, mat, rotation = 0) {
     const m = MeshBuilder.CreateBox(name, { width, height, depth }, scene);
-    m.position.set(x,y,z); m.material = mat; m.freezeWorldMatrix(); return m;
+    m.position.set(x,y,z); m.rotation.y = rotation; m.material = mat; m.freezeWorldMatrix(); return m;
   }
   function instance(source, name, x, y, z, sx, sy, sz, rotation = 0) {
     const m = source.createInstance(name);
@@ -218,6 +218,22 @@ export function createCircuitEnvironment(scene, trackId = DEFAULT_TRACK) {
     instance(crown, 'tree branch canopy', x-r*0.54, h*0.72, z-r*0.21,
       r*0.66, h*0.29, r*0.65, random()*6.28);
   }
+  // Place a nearer line of trees along each circuit so every venue has a
+  // readable landscape at corner speed, while keeping trunks outside runoff.
+  const roadsideTrees = track.environment === 'forest' ? 24
+    : track.environment === 'ridge' ? 28 : track.environment === 'harbour' ? 14 : 12;
+  for (let i = 0; i < roadsideTrees; i++) {
+    const index = Math.floor(i*circuit.length/roadsideTrees);
+    for (const side of [-1,1]) {
+      const p = circuitPoint(index, side*(barrierDistance+24+random()*8), track.id);
+      const h = track.environment === 'speedway' ? 4.5+random()*2.4 : 5.5+random()*4.5;
+      const r = 1.8+random()*1.5;
+      instance(trunk, 'trackside tree trunk', p.x, h*0.32-0.08, p.z, 0.36, h*0.64, 0.36, random()*6.28);
+      instance(crown, 'trackside tree canopy', p.x, h*0.76, p.z, r, h*0.44, r*0.9, random()*6.28);
+      instance(crown, 'trackside tree foliage', p.x+r*0.38, h*0.67, p.z-r*0.24,
+        r*0.7,h*0.26,r*0.68,random()*6.28);
+    }
+  }
   const mountain = MeshBuilder.CreateSphere('hill source', { diameter: 2, segments: 9 }, scene);
   mountain.material = hill; mountain.isVisible = false;
   if (track.environment === 'forest' || track.environment === 'ridge') {
@@ -259,9 +275,6 @@ export function createCircuitEnvironment(scene, trackId = DEFAULT_TRACK) {
       const pole = MeshBuilder.CreateCylinder('speedway light mast', { height: 18, diameter: 0.48, tessellation: 8 }, scene);
       pole.position.set(x,9,z); pole.material = rail; pole.freezeWorldMatrix();
       box('speedway light bank', x, 18.1, z, 5.6, 0.42, 1.15, floodlight);
-      box('spectator grandstand', x, 3.5, z-side*7, 44, 7, 11, concrete);
-      for (let row = 0; row < 4; row++)
-        box('speedway seating', x, 1.5+row*0.92, z-side*(1.8+row*1.5), 41, 0.55, 1.3, row%2 ? accent : dark);
     }
   }
   // Pit wall and stepped grandstand inside the circuit.
@@ -271,26 +284,38 @@ export function createCircuitEnvironment(scene, trackId = DEFAULT_TRACK) {
   box('pit fascia', pit.x, 3.65, pit.z+4.7, 82, 0.55, 0.16, accent);
   for (let x = pit.x-38; x <= pit.x+38; x += 5)
     box('pit garage door', x, 1.4, pit.z+4.58, 3.9, 2.45, 0.14, dark);
-  for (let row = 0; row < 5; row++)
-    box('grandstand seating', 54, 0.45+row*0.48, -35-row*1.15, 24, 0.5, 1.2, row%2 ? accent : concrete);
-  // A compact crowd gives the main stand scale and motion cues at race speed.
+  // Compact curved grandstands and visible supporters follow every circuit.
   const fanColors = [[0.82,0.22,0.12],[0.10,0.37,0.62],[0.92,0.72,0.20],[0.82,0.84,0.86],[0.20,0.47,0.30]]
     .map((color, i) => material('supporter shirt '+i, color));
   const fanBodies = fanColors.map((mat, i) => {
     const body = MeshBuilder.CreateBox('supporter body source '+i, { width: 0.42, height: 0.68, depth: 0.28 }, scene);
     body.material = mat; body.isVisible = false; return body;
   });
-  const fanHead = MeshBuilder.CreateSphere('supporter head source', { diameter: 0.34, segments: 6 }, scene);
-  fanHead.material = material('supporter skin', [0.72,0.53,0.39]); fanHead.isVisible = false;
-  const standAudience = [];
-  for (let row = 0; row < 5; row++) for (let col = 0; col < 17; col++) {
-    const x = 43 + col*1.35, z = -36-row*1.15, y = 0.82+row*0.48;
-    const body = fanBodies[Math.floor(random()*fanBodies.length)].createInstance('supporter');
-    body.position.set(x,y,z);
-    body.scaling.set(0.9+random()*0.2,0.85+random()*0.25,1); body.freezeWorldMatrix();
-    const head = fanHead.createInstance('supporter head');
-    head.position.set(x,y+0.48,z); head.freezeWorldMatrix();
-    standAudience.push(body, head);
+  const skinColors = [[0.72,0.53,0.39],[0.52,0.34,0.24],[0.86,0.68,0.52],[0.34,0.22,0.17]];
+  const fanHeads = skinColors.map((color, i) => {
+    const head = MeshBuilder.CreateSphere('supporter head source '+i, { diameter: 0.34, segments: 6 }, scene);
+    head.material = material('supporter skin '+i, color); head.isVisible = false; return head;
+  });
+  const standSegments = Math.ceil(circuit.length/14);
+  for (let segment = 0; segment < standSegments; segment++) {
+    const index = Math.floor(segment*circuit.length/standSegments);
+    const p = circuitPoint(index, 0, track.id), q = circuitPoint((index+1)%circuit.length, 0, track.id);
+    const heading = Math.atan2(q.z-p.z,q.x-p.x);
+    for (const side of [-1,1]) for (let row = 0; row < 3; row++) {
+      const stand = circuitPoint(index, side*(barrierDistance+7.5+row*1.45), track.id);
+      box('curved grandstand seating', stand.x, 0.22+row*0.68, stand.z,
+        22,0.5,1.5,row%2 ? accent : concrete,-heading);
+      for (let col = -3; col <= 3; col++) {
+        const seat = circuitPoint((index+col+circuit.length)%circuit.length,
+          side*(barrierDistance+7.5+row*1.45), track.id);
+        const y = 0.96+row*0.68, variant = Math.floor(random()*fanBodies.length);
+        const body = fanBodies[variant].createInstance('track supporter');
+        body.position.set(seat.x,y,seat.z); body.scaling.set(0.9+random()*0.2,0.9+random()*0.15,1);
+        body.freezeWorldMatrix();
+        const head = fanHeads[Math.floor(random()*fanHeads.length)].createInstance('track supporter head');
+        head.position.set(seat.x,y+0.56,seat.z); head.freezeWorldMatrix();
+      }
+    }
   }
   // A visible sun disc and soft halo sit beyond the circuit horizon.
   const sunMat = material('warm sun disc', [1,0.82,0.48], 0);
