@@ -111,7 +111,9 @@ export function createDrive(canvas, hud, options) {
     event.preventDefault();
     if (event.type === 'keydown') {
       if (!event.repeat) {
-        if (code === 'Escape') { if (!paused) options.onPause(); return; }
+        // The capture-phase Escape handler in drive-ui owns pause/resume.
+        // Leaving this branch inert avoids toggling twice when resuming.
+        if (code === 'Escape') return;
         if (paused) return;
         if (code === 'KeyC') { cycleCamera(); return; }
         if (code === 'KeyQ') gearShift = -1;
@@ -231,6 +233,7 @@ export function createDrive(canvas, hud, options) {
     if (hudTime < 0.1) return;
     hudTime = 0;
     options.onTelemetry?.({ speed: Math.abs(vehicle.forward)*3.6, steer: Math.abs(vehicle.steer),
+      tireWear: vehicle.tireWear,
       progress: nearestCircuit(vehicle.x, vehicle.z, trackId).progress,
       race: mode === 'race' ? { countdown: Math.ceil(race.countdown),
         lap: Math.min(race.laps, Math.floor(race.playerDistance/race.lapLength)+1),
@@ -241,6 +244,7 @@ export function createDrive(canvas, hud, options) {
     hud.querySelector('[data-hud=rpm]').textContent = Math.round(vehicle.rpm);
     hud.querySelector('[data-hud=damage]').textContent = Math.round(vehicle.damage) + '%';
     hud.querySelector('[data-hud=temp]').textContent = Math.round(vehicle.tireTemp) + '°C';
+    hud.querySelector('[data-hud=wear]').textContent = Math.round(vehicle.tireWear) + '%';
     hud.querySelector('[data-hud=boost]').style.width = vehicle.boost + '%';
     hud.querySelector('[data-hud=surface]').textContent = vehicle.slipping ? 'TIRE SLIP' : prefs.weather === 'wet' ? 'WET' : 'DRY';
   }

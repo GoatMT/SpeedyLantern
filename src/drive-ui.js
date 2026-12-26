@@ -43,6 +43,7 @@ export function mountDrive(section, options) {
           <div><small>RPM</small><strong data-hud="rpm">900</strong></div>
           <div><small>DMG</small><strong data-hud="damage">0%</strong></div>
           <div><small>TYRE</small><strong data-hud="temp">70°C</strong></div>
+          <div><small>WEAR</small><strong data-hud="wear">100%</strong></div>
           <div><small data-hud="surface">DRY</small></div>
           <div class="boost-meter"><small>BOOST</small><span><i data-hud="boost"></i></span></div>
         </div>

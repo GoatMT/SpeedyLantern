@@ -20,7 +20,7 @@ export function createVehicle(id = 'SL-01', trackId = DEFAULT_TRACK) {
   const track = getTrack(trackId);
   return { id, trackId: track.id, spec, x: track.start.x, z: track.start.z,
     heading: track.start.heading, forward: 0, lateral: 0, yawRate: 0,
-    steer: 0, gear: 1, rpm: 900, boost: 100, damage: 0, tireTemp: 70,
+    steer: 0, gear: 1, rpm: 900, boost: 100, damage: 0, tireTemp: 70, tireWear: 100,
     acceleration: 0, slipping: false, impact: 0, boostLocked: false };
 }
 
@@ -69,7 +69,8 @@ export function stepVehicle(v, input = {}, dt = FIXED_STEP, weather = 'dry') {
   const frontLoad = (s.mass * G + downforce) * s.frontShare - transfer;
   const rearLoad = (s.mass * G + downforce) * (1 - s.frontShare) + transfer;
   const tempGrip = clamp(1 - Math.abs(v.tireTemp - 88) * 0.0025, 0.78, 1);
-  const mu = s.grip * surface.grip * tempGrip * (1 - v.damage * 0.002);
+  const wearGrip = 0.64 + clamp(v.tireWear, 0, 100) * 0.0036;
+  const mu = s.grip * surface.grip * tempGrip * wearGrip * (1 - v.damage * 0.002);
   const slipF = Math.atan2(v.lateral + lf * v.yawRate, Math.max(speed, 2)) * sign - v.steer;
   const slipR = Math.atan2(v.lateral - lr * v.yawRate, Math.max(speed, 2)) * sign;
   const frontLimit = Math.max(1, mu * frontLoad);
@@ -99,6 +100,9 @@ export function stepVehicle(v, input = {}, dt = FIXED_STEP, weather = 'dry') {
   v.acceleration = clamp((v.forward - oldForward) / dt, -30, 30);
   v.slipping = blend > 0.5 && (Math.abs(slipF) > 0.12 || Math.abs(slipR) > 0.12 || !!input.handbrake);
   v.tireTemp = clamp(v.tireTemp + ((Math.abs(slipF) + Math.abs(slipR)) * speed * 0.8 - (v.tireTemp - 65) * 0.035) * dt, 55, 150);
+  const wearRate = 0.006 + (Math.abs(slipF)+Math.abs(slipR))*speed*0.018 +
+    brake*speed*0.0018 + (input.handbrake ? speed*0.014 : 0);
+  v.tireWear = clamp(v.tireWear-wearRate*dt, 0, 100);
   v.impact = Math.max(0, v.impact - dt * 2);
   return v;
 }

@@ -43,6 +43,17 @@ test('steering responds smoothly, reverses direction cleanly and recentres after
   assert.ok(Math.abs(left.steer) < 0.02, 'wheel angle should return to centre after release');
 });
 
+test('sliding and braking wear tyres and reduce their available grip', () => {
+  const fresh = createVehicle('SL-02'), worn = createVehicle('SL-02');
+  fresh.forward = worn.forward = 28;
+  worn.tireWear = 20;
+  advance(fresh, 1, { steer: 0.8, throttle: 0.8, handbrake: true });
+  advance(worn, 1, { steer: 0.8, throttle: 0.8, handbrake: true });
+  assert.ok(fresh.tireWear < 100, 'hard driving should consume tyre life');
+  assert.ok(worn.tireWear < 20);
+  assert.ok(Math.abs(worn.yawRate) < Math.abs(fresh.yawRate), 'worn tyres should have less cornering grip');
+});
+
 test('barriers stop outward travel and cause damage', () => {
   const v = createVehicle();
   v.x = 0; v.z = 18.5; v.heading = Math.PI/2; v.forward = 35;
