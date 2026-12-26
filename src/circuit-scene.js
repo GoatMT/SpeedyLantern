@@ -1,0 +1,260 @@
+import { Mesh } from '@babylonjs/core/Meshes/mesh.js';
+import { VertexData } from '@babylonjs/core/Meshes/mesh.vertexData.js';
+import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder.js';
+import { StandardMaterial } from '@babylonjs/core/Materials/standardMaterial.js';
+import { DynamicTexture } from '@babylonjs/core/Materials/Textures/dynamicTexture.js';
+import { CubeTexture } from '@babylonjs/core/Materials/Textures/cubeTexture.js';
+import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
+import { Color3 } from '@babylonjs/core/Maths/math.color.js';
+import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
+import { CIRCUIT, circuitPoint, nearestCircuit, ROAD_HALF_WIDTH, BARRIER_DISTANCE } from './physics/circuit.js';
+
+export function createVehicleShadow(scene) {
+  const shadow = MeshBuilder.CreateDisc('vehicle contact shadow', { radius: 1, tessellation: 48 }, scene);
+  shadow.rotation.x = Math.PI/2; shadow.scaling.set(2.8, 1.35, 1);
+  const mat = new StandardMaterial('soft contact shadow', scene);
+  mat.disableLighting = true; mat.emissiveColor = Color3.Black(); mat.diffuseColor = Color3.Black();
+  mat.backFaceCulling = false;
+  if (typeof document !== 'undefined') {
+    const tex = new DynamicTexture('contact falloff', 128, scene, false);
+    const ctx = tex.getContext(), gradient = ctx.createRadialGradient(64,64,15,64,64,64);
+    gradient.addColorStop(0,'rgba(0,0,0,0.68)'); gradient.addColorStop(0.65,'rgba(0,0,0,0.50)');
+    gradient.addColorStop(1,'rgba(0,0,0,0)');
+    ctx.clearRect(0,0,128,128); ctx.fillStyle = gradient; ctx.fillRect(0,0,128,128);
+    tex.hasAlpha = true; tex.update(); mat.diffuseTexture = tex; mat.useAlphaFromDiffuseTexture = true;
+  } else mat.alpha = 0.35;
+  shadow.material = mat;
+  return shadow;
+}
+
+// All scenery is generated locally. Repeated objects share geometry and materials.
+export function createCircuitEnvironment(scene) {
+  let seed = 1847;
+  const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
+  function material(name, color, shine = 0.04) {
+    const m = new StandardMaterial(name, scene);
+    m.diffuseColor = new Color3(...color);
+    m.specularColor = new Color3(shine, shine, shine);
+    m.backFaceCulling = false;
+    return m;
+  }
+  const asphalt = material('circuit asphalt', [0.24, 0.25, 0.26], 0.10);
+  const grass = material('sunlit turf', [0.23, 0.30, 0.15]);
+  const gravel = material('gravel runoff', [0.49, 0.43, 0.32]);
+  const white = material('painted white', [0.87, 0.86, 0.79]);
+  const kerb = material('painted kerbs', [1, 1, 1]);
+  kerb.diffuseColor = Color3.White();
+  const rail = material('galvanized rail', [0.40, 0.45, 0.46], 0.35);
+  const dark = material('circuit structure', [0.12, 0.16, 0.18]);
+  const foliage = material('leaf canopy', [0.19, 0.28, 0.12]);
+  const bark = material('tree trunks', [0.24, 0.19, 0.13]);
+  const hill = material('distant hills', [0.28, 0.38, 0.26]);
+  const concrete = material('grandstand concrete', [0.37, 0.40, 0.39]);
+  const accent = material('Lantern circuit blue', [0.06, 0.29, 0.42]);
+  const ground = MeshBuilder.CreateGround('landscape', { width: 1800, height: 1800 }, scene);
+  ground.position.y = -0.15; ground.material = grass; ground.freezeWorldMatrix();
+
+  // Seamless, world-space grain keeps the road legible at low camera angles.
+  if (typeof document !== 'undefined') {
+    const roadTexture = new Texture(new URL('./assets/asphalt.png', import.meta.url).href,
+      scene, false, false, Texture.TRILINEAR_SAMPLINGMODE);
+    roadTexture.anisotropicFilteringLevel = 8;
+    asphalt.diffuseTexture = roadTexture;
+    function grain(name, target, base, range, scale) {
+      const texture = new DynamicTexture(name, 256, scene, true);
+      const ctx = texture.getContext(), pixels = ctx.createImageData(256, 256);
+      for (let i = 0; i < pixels.data.length; i += 4) {
+        const shade = base + random()*range;
+        pixels.data[i] = pixels.data[i+1] = pixels.data[i+2] = shade;
+        pixels.data[i+3] = 255;
+      }
+      ctx.putImageData(pixels, 0, 0); texture.update();
+      texture.updateSamplingMode(Texture.TRILINEAR_SAMPLINGMODE);
+      texture.anisotropicFilteringLevel = 8;
+      texture.uScale = texture.vScale = scale;
+      target.diffuseTexture = texture;
+    }
+    grain('turf grain', grass, 205, 50, 100);
+    grain('gravel grain', gravel, 185, 70, 1);
+    // Locally generated sky reflections give painted bodywork a daylight sheen.
+    const faces = Array.from({ length: 6 }, (_, face) => {
+      const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
+      const ctx = canvas.getContext('2d');
+      const gradient = ctx.createLinearGradient(0, 0, 0, 128);
+      gradient.addColorStop(0, face === 3 ? '#60634d' : '#6995b6');
+      gradient.addColorStop(0.48, face === 3 ? '#60634d' : '#d1d9d2');
+      gradient.addColorStop(0.56, '#738369'); gradient.addColorStop(1, '#424936');
+      ctx.fillStyle = gradient; ctx.fillRect(0,0,128,128);
+      if (face !== 3) {
+        const sun = ctx.createRadialGradient(32,32,0,32,32,27);
+        sun.addColorStop(0,'#fff9de'); sun.addColorStop(0.2,'#f8ead0aa'); sun.addColorStop(1,'#f8ead000');
+        ctx.fillStyle = sun; ctx.fillRect(0,0,128,128);
+      }
+      return canvas.toDataURL('image/png');
+    });
+    scene.environmentTexture = CubeTexture.CreateFromImages(faces, scene, false);
+    scene.environmentIntensity = 0.75;
+  }
+  function ribbon(name, a, b, yA, yB, mat, colors) {
+    const positions = [], indices = [], normals = [], uvs = [], vertexColors = [];
+    for (let i = 0; i < CIRCUIT.length; i++) {
+      const j = (i+1)%CIRCUIT.length;
+      const p = [circuitPoint(i,a), circuitPoint(i,b), circuitPoint(j,a), circuitPoint(j,b)];
+      const index = positions.length/3;
+      for (let k = 0; k < 4; k++) {
+        positions.push(p[k].x, k%2 ? yB : yA, p[k].z);
+        normals.push(0, 1, 0);
+        uvs.push(p[k].x/5, p[k].z/5);
+        if (colors) vertexColors.push(...colors(i), 1);
+      }
+      indices.push(index, index+1, index+2, index+1, index+3, index+2);
+    }
+    const mesh = new Mesh(name, scene), data = new VertexData();
+    data.positions = positions; data.indices = indices; data.normals = normals; data.uvs = uvs;
+    if (colors) data.colors = vertexColors;
+    data.applyToMesh(mesh); mesh.material = mat; mesh.freezeWorldMatrix();
+    return mesh;
+  }
+  const w = ROAD_HALF_WIDTH;
+  ribbon('road surface', -w, w, 0.02, 0.02, asphalt);
+  for (const side of [-1, 1]) {
+    ribbon('gravel trap', side*(w+1.25), side*(w+4.5), -0.05, -0.05, gravel);
+    ribbon('white edge line', side*(w-0.24), side*w, 0.035, 0.035, white);
+    ribbon('red white kerbs', side*w, side*(w+1.25), 0.04, 0.075, kerb,
+      i => Math.floor(i/2)%2 ? [0.82,0.82,0.76] : [0.70,0.10,0.075]);
+    const r = side*BARRIER_DISTANCE;
+    for (const h of [0.34, 0.68, 1.02]) ribbon('armco rail', r, r, h, h+0.16, rail);
+  }
+  function box(name, x, y, z, width, height, depth, mat) {
+    const m = MeshBuilder.CreateBox(name, { width, height, depth }, scene);
+    m.position.set(x,y,z); m.material = mat; m.freezeWorldMatrix(); return m;
+  }
+  function instance(source, name, x, y, z, sx, sy, sz, rotation = 0) {
+    const m = source.createInstance(name);
+    m.position.set(x,y,z); m.scaling.set(sx,sy,sz); m.rotation.y = rotation;
+    m.freezeWorldMatrix();
+  }
+  const post = MeshBuilder.CreateBox('rail post source', { width: 0.16, height: 1.3, depth: 0.16 }, scene);
+  post.material = rail; post.isVisible = false;
+  const fenceLines = [];
+  for (const side of [-1, 1]) {
+    for (let i = 0; i < CIRCUIT.length; i += 2) {
+      const p = circuitPoint(i, side*BARRIER_DISTANCE);
+      instance(post, 'rail upright', p.x, 0.48, p.z, 1, 1, 1);
+    }
+    for (let i = 0; i < CIRCUIT.length; i += 2) {
+      const a = circuitPoint(i, side*(BARRIER_DISTANCE+0.1));
+      const b = circuitPoint((i+2)%CIRCUIT.length, side*(BARRIER_DISTANCE+0.1));
+      fenceLines.push([new Vector3(a.x,1.1,a.z), new Vector3(a.x,3.2,a.z)]);
+      for (const h of [1.65,2.4,3.2])
+        fenceLines.push([new Vector3(a.x,h,a.z), new Vector3(b.x,h,b.z)]);
+    }
+  }
+  const fence = MeshBuilder.CreateLineSystem('catch fencing', { lines: fenceLines }, scene);
+  fence.color = new Color3(0.28,0.31,0.29); fence.alpha = 0.65;
+  const treePlanes = [];
+  if (typeof document !== 'undefined') {
+    for (let variant = 0; variant < 3; variant++) {
+      const tex = new DynamicTexture('woodland '+variant, 512, scene, true);
+      const ctx = tex.getContext(); ctx.clearRect(0,0,512,512);
+      const tips = [];
+      function branch(x,y,angle,length,width,depth) {
+        const ex = x+Math.cos(angle)*length, ey = y+Math.sin(angle)*length;
+        ctx.strokeStyle = depth > 2 ? '#504330' : '#66543a';
+        ctx.lineWidth = width; ctx.lineCap = 'round'; ctx.beginPath();
+        ctx.moveTo(x,y); ctx.lineTo(ex,ey); ctx.stroke();
+        if (!depth) { tips.push([ex,ey]); return; }
+        branch(ex,ey,angle-0.27-random()*0.42,length*(0.63+random()*0.12),width*0.65,depth-1);
+        branch(ex,ey,angle+0.25+random()*0.44,length*(0.64+random()*0.12),width*0.65,depth-1);
+        if (depth > 2) branch(ex,ey,angle+(random()-0.5)*0.30,length*0.70,width*0.57,depth-1);
+      }
+      branch(256,505,-Math.PI/2+(variant-1)*0.025,140,19,4);
+      const shades = [
+        ['#263b22','#34482a','#405732','#50633b','#607348'],
+        ['#253b27','#334a2a','#3d5833','#4d6540','#60774a'],
+        ['#343d24','#46502e','#535e36','#647042','#78814e']
+      ][variant];
+      // Layer small leaf clusters around each branch tip.
+      for (const [x,y] of tips) {
+        for (let i=0; i<220; i++) {
+          const a = random()*Math.PI*2, r = Math.sqrt(random())*(31+variant*4);
+          ctx.fillStyle = shades[Math.floor(random()*shades.length)];
+          ctx.beginPath(); ctx.ellipse(x+Math.cos(a)*r,y+Math.sin(a)*r*0.78,
+            2+random()*5,1.5+random()*3,random()*Math.PI,0,Math.PI*2); ctx.fill();
+        }
+      }
+      tex.hasAlpha = true; tex.update();
+      tex.updateSamplingMode(Texture.TRILINEAR_SAMPLINGMODE);
+      const leaf = material('woodland cutout '+variant, [1,1,1], 0);
+      leaf.diffuseTexture = tex; leaf.useAlphaFromDiffuseTexture = true;
+      leaf.transparencyMode = 1; leaf.alphaCutOff = 0.36;
+      const plane = MeshBuilder.CreatePlane('tree card source '+variant, { size: 1 }, scene);
+      plane.material = leaf; plane.isVisible = false; treePlanes.push(plane);
+    }
+  }
+  const trunk = MeshBuilder.CreateCylinder('trunk source', { height: 1, diameter: 1, tessellation: 5 }, scene);
+  trunk.material = bark; trunk.isVisible = false;
+  const crown = MeshBuilder.CreateSphere('canopy source', { diameter: 2, segments: 5 }, scene);
+  crown.material = foliage; crown.isVisible = false;
+  for (let i = 0; i < 520; i++) {
+    const x = (random()-0.5)*510, z = (random()-0.5)*360-35;
+    if (nearestCircuit(x,z).distance < 30 || (Math.abs(x)<72 && z< -19 && z> -55)) continue;
+    const h = 4+random()*5, r = 1.5+random()*2.4;
+    if (treePlanes.length) {
+      const source = treePlanes[Math.floor(random()*treePlanes.length)], angle = random()*Math.PI;
+      instance(source, 'woodland', x, h/2-0.15, z, h*0.84, h, 1, angle);
+      instance(source, 'woodland cross', x, h/2-0.15, z, h*0.84, h, 1, angle+Math.PI/2);
+      continue;
+    }
+    instance(trunk, 'tree', x, h*0.35-0.15, z, 0.34, h*0.7, 0.34);
+    instance(crown, 'tree crown', x, h*0.80, z, r, h*0.45, r*0.88, random()*6.28);
+    instance(crown, 'tree branch canopy', x+r*0.57, h*0.69, z+r*0.30,
+      r*0.67, h*0.26, r*0.68, random()*6.28);
+    instance(crown, 'tree branch canopy', x-r*0.54, h*0.72, z-r*0.21,
+      r*0.66, h*0.29, r*0.65, random()*6.28);
+  }
+  const mountain = MeshBuilder.CreateSphere('hill source', { diameter: 2, segments: 9 }, scene);
+  mountain.material = hill; mountain.isVisible = false;
+  for (let i = 0; i < 26; i++) {
+    const a = i/26*Math.PI*2, radius = 410+random()*65;
+    instance(mountain, 'foothills', Math.cos(a)*radius, -5, Math.sin(a)*radius-45,
+      48+random()*65, 12+random()*23, 45+random()*48, random()*6.28);
+  }
+  // Pit wall and stepped grandstand inside the circuit.
+  box('pit building', -12, 2.1, -40, 82, 4.2, 9, concrete);
+  box('pit roof', -12, 4.4, -40, 85, 0.38, 10.5, dark);
+  box('pit fascia', -12, 3.65, -35.3, 82, 0.55, 0.16, accent);
+  for (let x = -50; x <= 26; x += 5)
+    box('pit garage door', x, 1.4, -35.42, 3.9, 2.45, 0.14, dark);
+  for (let row = 0; row < 5; row++)
+    box('grandstand seating', 54, 0.45+row*0.48, -35-row*1.15, 24, 0.5, 1.2, row%2 ? accent : concrete);
+  // Start line and grid boxes follow the straight.
+  const square = MeshBuilder.CreateBox('start line source', { width: 0.65, height: 0.012, depth: 0.65 }, scene);
+  square.material = white; square.isVisible = false;
+  for (let row = 0; row < 2; row++) for (let col = 0; col < 24; col++)
+    if ((row+col)%2 === 0) instance(square, 'start checker', -62+row*0.65, 0.045, -7.5+col*0.65, 1,1,1);
+  for (let x = -112; x < -68; x += 12) for (const z of [-3.8, 3.8]) {
+    box('grid marking', x, 0.043, z, 0.12, 0.012, 2.5, white);
+  }
+  // Start gantry, with a locally rendered sign facing the grid.
+  for (const z of [-18,18]) {
+    box('gantry support', -53, 3.7, z, 0.5, 7.4, 0.5, dark);
+    box('gantry footing', -53, 0.2, z, 1.4, 0.5, 1.4, concrete);
+  }
+  box('gantry crossbeam', -53, 7.3, 0, 0.55, 0.55, 37, dark);
+  box('gantry sign backing', -53.2, 6.7, 0, 0.35, 2.1, 19, accent);
+  if (typeof document !== 'undefined') {
+    const signTexture = new DynamicTexture('Lantern Park signage', { width: 1024, height: 128 }, scene, true);
+    const ctx = signTexture.getContext();
+    ctx.fillStyle = '#16232b'; ctx.fillRect(0,0,1024,128);
+    ctx.fillStyle = '#edbc4f'; ctx.fillRect(0,0,14,128); ctx.fillRect(0,119,1024,9);
+    ctx.font = 'italic 900 58px Arial'; ctx.textAlign = 'center'; ctx.fillStyle = '#f3f4ef';
+    ctx.fillText('LANTERN PARK', 512, 78);
+    signTexture.update();
+    const signMaterial = material('gantry sign', [1,1,1], 0);
+    signMaterial.diffuseTexture = signTexture; signMaterial.emissiveColor = new Color3(0.25,0.25,0.25);
+    const sign = MeshBuilder.CreatePlane('Lantern Park sign', { width: 18.6, height: 1.9 }, scene);
+    sign.position.set(-53.41, 6.7, 0); sign.rotation.y = Math.PI/2; sign.material = signMaterial;
+  }
+  return { asphalt };
+}

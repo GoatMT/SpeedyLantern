@@ -4,6 +4,19 @@ export const DEFAULT_SETTINGS = Object.freeze({
   motion: true,
   sound: true
 });
+export const TIERS = Object.freeze(['Bronze', 'Silver', 'Gold', 'Platinum', 'SSL']);
+
+export function applyRaceResult(career, result) {
+  if (!career || !Number.isInteger(result.position) || result.position < 1 ||
+      result.position > result.total || !Number.isFinite(result.elapsed)) return career;
+  const index = Math.max(0, TIERS.indexOf(career.tier));
+  const prize = [2500, 1800, 1200, 800, 400, 0][result.position-1] ?? 0;
+  const adjustment = result.position === result.total ? -Math.round(650*(1+index*0.6)) : Math.round(prize*(1+index*0.6));
+  const wins = career.wins + (result.position === 1 ? 1 : 0);
+  const tierIndex = [0,3,6,10,15].filter(threshold => wins >= threshold).length-1;
+  return { ...career, wins, money: career.money+adjustment, tier: TIERS[Math.max(index,tierIndex)],
+    raceHistory: [...(career.raceHistory || []), { ...result, adjustment, date: new Date().toISOString() }] };
+}
 
 export function createCareer(name) {
   const cleanName = String(name ?? '').trim().replace(/\s+/g, ' ');

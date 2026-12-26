@@ -1,6 +1,9 @@
 import './style.css';
-import { createCareer, DEFAULT_SETTINGS, normalizeSettings } from './career.js';
+import './racing-ui.css';
+import { createCareer, DEFAULT_SETTINGS, normalizeSettings, applyRaceResult } from './career.js';
 import { loadProgress, saveProgress } from './storage.js';
+import { CARS } from './cars.js';
+import { HOUSES, garageCapacity, purchase, rentalPrice } from './garage.js';
 
 const app = document.querySelector('#app');
 const mark = `<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M27 2 7 27h15l-2 19 22-28H27l3-16Z" fill="currentColor"/><path d="m9 35 9-3M32 10l8-3" stroke="currentColor" stroke-width="2"/></svg>`;
@@ -13,8 +16,9 @@ const icons = {
 };
 const icon = key => `<svg viewBox="0 0 32 28" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${icons[key]}</svg>`;
 const escapeHTML = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
-let state = { career: null, settings: { ...DEFAULT_SETTINGS } };
-let showroom, page = 'home';
+let state = { career: null, settings: { ...DEFAULT_SETTINGS }, selectedCar: 'SL-03',
+  paints: {}, driveSettings: { layout: 'wasd', gearbox: 'automatic', weather: 'dry' }, driveTutorialComplete: false };
+let showroom, driveSession, selectShowroomCar, page = null;
 let saveQueue = Promise.resolve();
 function persist() {
   const snapshot = structuredClone(state);
@@ -26,38 +30,42 @@ app.innerHTML = `
   <header class="topbar">
     <button class="brand" data-page="home" aria-label="Speedy Lantern home"><span class="brand-mark">${mark}</span><span>SPEEDY<span class="brand-light">LANTERN</span><small>MOTORSPORT</small></span></button>
     <nav aria-label="Main navigation">
-      <button data-page="home">Overview</button><button data-page="career">Career</button><button data-page="garage">Garage</button><button data-page="settings">Settings</button>
+      <button data-page="home">Overview</button><button data-page="career">Career</button><button data-page="garage">Garage</button><button data-page="drive">Race</button><button data-page="settings">Settings</button>
     </nav>
-    <div class="status"><i></i><span>PRE-SEASON</span></div>
+    <div class="status"><i></i><span>CIRCUIT OPEN</span></div>
   </header>
   <main>
-    <section id="home" class="page">
-      <div class="hero">
-        <div class="hero-art" aria-label="Interactive 3D Formula car showroom">
-          <div class="art-halo"></div><div class="art-grid"></div>
-          <canvas id="showroom" tabindex="0" aria-label="Drag to rotate the 3D car showroom"></canvas>
-          <div id="scene-error" hidden>3D showroom is unavailable in this browser.</div>
-          <div class="art-caption"><span class="caption-line"></span> SHOWROOM / SL–01</div>
-        </div>
-        <div class="hero-copy">
-          <div class="eyebrow"><span></span> FORMULA MOTORSPORT</div>
-          <h1>SPEEDY<br/><em>LANTERN</em></h1>
-          <p>Build your career. Own the circuit.</p>
-          <div class="hero-actions"><button class="primary" id="start-career">Create career <b>→</b></button><button class="secondary" data-page="career">Career details</button></div>
-        </div>
+    <section id="home" class="page race-home">
+      <div class="home-scene">
+        <canvas id="showroom" tabindex="0" aria-label="Drag to rotate the 3D car at Lantern Circuit"></canvas>
+        <div id="scene-error" hidden>3D showroom is unavailable in this browser.</div>
       </div>
-      <div class="section-heading"><div><div class="eyebrow"><span></span> THE EXPERIENCE</div><h2>Inside Speedy Lantern</h2></div><span class="edition">DEVELOPMENT BUILD / 01</span></div>
-      <div class="feature-grid">
-        <button class="feature" data-page="career"><span class="feature-icon">${icon('trophy')}</span><span class="feature-text"><strong>Racing career</strong><small>Driver profile and tier progression</small></span>${arrow}</button>
-        <button class="feature" data-page="garage"><span class="feature-icon">${icon('car')}</span><span class="feature-text"><strong>Garage</strong><small>Vehicle collection and storage</small></span>${arrow}</button>
-        <button class="feature" id="tutorial"><span class="feature-icon">${icon('book')}</span><span class="feature-text"><strong>Getting started</strong><small>Explore the showroom controls</small></span>${arrow}</button>
+      <div class="home-shade"></div>
+      <div class="race-home-content">
+        <div class="race-kicker"><i></i> MOTORSPORT / VEHICLE SHOWCASE</div>
+        <div class="car-index"><span id="car-class-label">GT3 CLASS</span> / <b id="car-index">03</b></div>
+        <h1 id="car-title">Solstice GT3</h1>
+        <p class="car-description" id="car-description">A track-focused GT racer with a sculpted body, sharp aero and a high-speed rear wing.</p>
+        <div class="car-specs"><div><small>POWER</small><strong id="car-power">430 <em>kW</em></strong></div><div><small>WEIGHT</small><strong id="car-weight">1320 <em>kg</em></strong></div><div><small>CLASS</small><strong id="car-class">GT3</strong></div></div>
+        <div class="hero-actions"><button class="primary race-cta" data-page="drive">Drive circuit <b>→</b></button><button class="secondary" id="start-career">Create career <b>→</b></button></div>
       </div>
+      <div class="home-bottom">
+        <div class="location-tag"><span class="location-marker">⌖</span><div><small>FEATURED CIRCUIT</small><strong>Lantern Park</strong></div></div>
+        <div class="car-selector" aria-label="Select a showcase car">
+          <button data-car="SL-03" aria-pressed="true"><b>03</b><span>Solstice GT3</span></button>
+          <button data-car="SL-01" aria-pressed="false"><b>01</b><span>Aurora GP</span></button>
+          <button data-car="SL-02" aria-pressed="false"><b>02</b><span>Vesper F1</span></button>
+        </div>
+        <button class="guide-button" id="tutorial">ⓘ <span>Showroom guide</span></button>
+      </div>
+      <span class="orbit-hint">↔ &nbsp; DRAG TO ROTATE</span>
     </section>
     <section id="career" class="page inner" hidden></section>
     <section id="garage" class="page inner" hidden></section>
     <section id="settings" class="page inner" hidden></section>
+    <section id="drive" class="page drive-page" hidden></section>
   </main>
-  <footer><span>SPEEDY LANTERN <b> / </b> MOTORSPORT</span><span>BUILD 0.1 · PHASE 1</span></footer>
+  <footer><span>SPEEDY LANTERN <b> / </b> MOTORSPORT</span><span>LANTERN PARK</span></footer>
   <dialog id="dialog"><div id="dialog-content"></div></dialog>
   <div class="toast" role="status" aria-live="polite"></div>`;
 
@@ -85,7 +93,7 @@ function careerDialog() {
       const previous = state.career;
       state.career = career;
       try { await persist(); } catch (error) { state.career = previous; throw error; }
-      dialog.close(); navigate('career'); toast('Career saved on this device.');
+      dialog.close(); renderPages(); navigate('career'); toast('Career saved on this device.');
     } catch (error) { content.querySelector('.error').textContent = error.message || 'Unable to save career.'; }
   };
 }
@@ -94,9 +102,47 @@ function renderPages() {
   document.querySelector('#career').innerHTML = `<div class="eyebrow"><span></span> CAREER</div><h2>${c ? escapeHTML(c.driver.name) : 'Your racing career'}</h2>
     <p>${c ? 'Your driver profile is saved on this device.' : 'Create a driver profile to begin your journey through the tiers.'}</p>
     ${c ? `<div class="metrics"><div><small>RACING TIER</small><strong>${escapeHTML(c.tier)}</strong></div><div><small>BALANCE</small><strong>$${Number(c.money).toLocaleString('en-US')}</strong></div><div><small>RACE WINS</small><strong>${Number(c.wins)}</strong></div></div>` : '<button class="primary" id="create-profile">Create career →</button>'}
-    <p class="note">Race events and promotions arrive in later phases.</p>`;
+    ${c ? `<p class="note">${(c.raceHistory || []).length} races completed · Win races to advance through Bronze, Silver, Gold, Platinum and SSL.</p>
+      <button class="primary" data-page="drive">Race at Lantern Park →</button>` : ''}`;
   document.querySelector('#create-profile')?.addEventListener('click', careerDialog);
-  document.querySelector('#garage').innerHTML = `<div class="eyebrow"><span></span> GARAGE</div><h2>Vehicle collection</h2><p>Your garage currently holds ${c?.cars?.length || 0} vehicles.</p><div class="empty-state">${icon('car')}<strong>Garage development is planned</strong><p>Car purchases, houses and garage space will arrive with the vehicle and housing phases.</p></div><button class="secondary" data-page="home">Return to showroom</button>`;
+  const garage = document.querySelector('#garage');
+  garage.innerHTML = `<div class="eyebrow"><span></span> PADDOCK</div><h2>Garage & properties</h2>
+    <p>${c ? `$${Number(c.money).toLocaleString('en-US')} balance · ${c.cars.length} / ${garageCapacity(c)} garage spaces occupied` : 'Create a career to purchase cars and properties.'}</p>
+    ${c ? `<h3>Vehicle collection</h3><div class="garage-grid">${Object.entries(CARS).map(([id, car]) => {
+      const owned = c.cars.includes(id), selected = state.selectedCar === id;
+      return `<article class="garage-card"><div class="garage-art">
+        <img src="${import.meta.env.BASE_URL}thumbnails/${id}.png" alt="${car.name} in its factory livery" loading="lazy"/></div>
+        <small>${car.className} / ${id}</small><h4>${car.name}</h4><p>${car.power} kW · ${car.weight} kg</p>
+        <div class="garage-actions"><button class="secondary" data-preview="${id}">Preview</button>
+        <button class="primary" ${owned ? `data-equip="${id}" ${selected ? 'disabled' : ''}` : `data-buy-car="${id}"`}>${owned ? selected ? 'Equipped' : 'Equip' : 'Buy $'+car.price.toLocaleString('en-US')}</button></div>
+        ${owned ? `<label class="paint-control">Body paint <input type="color" data-paint="${id}" value="${state.paints[id] || car.color}"/></label>` : ''}</article>`;
+    }).join('')}</div><h3>Properties</h3><div class="garage-grid">${Object.entries(HOUSES).map(([id, house]) =>
+      `<article class="garage-card property-card"><small>GARAGE PROPERTY</small><h4>${house.name}</h4><p>${house.slots} additional spaces</p>
+      <button class="primary" data-buy-house="${id}" ${c.houses.includes(id) ? 'disabled' : ''}>${c.houses.includes(id) ? 'Owned' : 'Buy $'+house.price.toLocaleString('en-US')}</button></article>`).join('')}</div>`
+    : '<button class="primary" id="garage-career">Create career →</button>'}
+    <button class="secondary" data-page="home">Return to showroom</button>`;
+  garage.querySelector('#garage-career')?.addEventListener('click', careerDialog);
+  garage.querySelectorAll('[data-buy-car], [data-buy-house]').forEach(button => button.onclick = async () => {
+    try {
+      const next = purchase(state.career, button.dataset.buyCar ? 'car' : 'house', button.dataset.buyCar || button.dataset.buyHouse);
+      const previous = state.career; state.career = next;
+      try { await persist(); } catch (error) { state.career = previous; throw error; }
+      renderPages(); toast('Purchase saved.');
+    } catch (error) { toast(error.message); }
+  });
+  garage.querySelectorAll('[data-preview], [data-equip]').forEach(button => button.onclick = async () => {
+    const id = button.dataset.preview || button.dataset.equip;
+    if (await selectShowroomCar?.(id, true)) {
+      renderPages();
+      if (button.dataset.preview) navigate('home');
+      else toast('Car equipped.');
+    }
+  });
+  garage.querySelectorAll('[data-paint]').forEach(input => input.onchange = async () => {
+    state.paints[input.dataset.paint] = input.value;
+    if (state.selectedCar === input.dataset.paint) await selectShowroomCar?.(state.selectedCar, false);
+    try { await persist(); toast('Paint saved.'); } catch { toast('Could not save paint.'); }
+  });
   const s = state.settings;
   document.querySelector('#settings').innerHTML = `<div class="eyebrow"><span></span> PREFERENCES</div><h2>Settings</h2>
     <form id="settings-form" class="settings-form">
@@ -114,14 +160,65 @@ function renderPages() {
   };
   document.querySelector('#start-career').innerHTML = c ? 'Continue career <b>→</b>' : 'Create career <b>→</b>';
 }
-function navigate(next) {
-  if (!['home','career','garage','settings'].includes(next)) return;
+function navigate(next, rentalApproved = false) {
+  if (!['home','career','garage','settings','drive'].includes(next) || next === page) return;
+  if (next === 'drive' && state.career && !state.career.cars.includes(state.selectedCar) && !rentalApproved) {
+    const fee = rentalPrice(state.selectedCar, state.career.tier);
+    showDialog(`<div class="eyebrow"><span></span> RACE RENTAL</div><h2>Rent ${CARS[state.selectedCar].name}</h2>
+      <p>This car costs $${fee.toLocaleString('en-US')} to rent for this session.</p>
+      <div class="hero-actions"><button class="primary" id="rent-car">Rent for $${fee.toLocaleString('en-US')}</button>
+      <button class="secondary" id="rent-garage">Open garage</button></div>`);
+    content.querySelector('#rent-garage').onclick = () => { dialog.close(); navigate('garage'); };
+    content.querySelector('#rent-car').onclick = async () => {
+      const previous = state.career;
+      state.career = { ...previous, money: previous.money-fee };
+      try {
+        await persist(); dialog.close(); renderPages(); navigate('drive', true);
+      } catch { state.career = previous; toast('Could not save the rental.'); }
+    };
+    return;
+  }
+  if (page === 'drive') {
+    driveSession?.dispose(); driveSession = null;
+    document.body.classList.remove('driving');
+    showroom?.setActive(true);
+  }
   page = next;
+  if (next !== 'drive') showroom?.setActive(next === 'home');
   document.querySelectorAll('.page').forEach(el => { el.hidden = el.id !== next; });
   document.querySelectorAll('nav [data-page]').forEach(el => {
     if (el.dataset.page === next) el.setAttribute('aria-current', 'page'); else el.removeAttribute('aria-current');
   });
   if (next === 'home') window.dispatchEvent(new Event('resize'));
+  if (next === 'drive') {
+    document.body.classList.add('driving');
+    showroom?.setActive(false);
+    const section = document.querySelector('#drive');
+    section.innerHTML = '<div class="drive-loading">Loading test facility…</div>';
+    import('./drive-ui.js').then(({ mountDrive }) => {
+      if (page !== 'drive') return;
+      driveSession = mountDrive(section, {
+        car: state.selectedCar, paint: state.paints[state.selectedCar], preferences: state.driveSettings,
+        sound: state.settings.sound, quality: state.settings.quality,
+        tier: state.career?.tier || 'Bronze', seed: (state.career?.raceHistory?.length || 0)+1,
+        exclude: state.career?.driver?.name || '',
+        tutorialComplete: state.driveTutorialComplete,
+        onFinish: result => {
+          if (!state.career) return;
+          state.career = applyRaceResult(state.career, result);
+          persist().catch(() => toast('Could not save the race result.'));
+          renderPages();
+          return { tier: state.career.tier, seed: state.career.raceHistory.length+1 };
+        },
+        onExit: () => navigate('home'),
+        onPreferences: prefs => { state.driveSettings = prefs; persist().catch(() => toast('Could not save driving settings.')); },
+        onTutorialComplete: () => { state.driveTutorialComplete = true; persist().catch(() => {}); }
+      });
+    }).catch(error => {
+      console.error('Practice initialization failed', error);
+      navigate('home'); toast('Could not start the test facility.');
+    });
+  }
 }
 document.addEventListener('click', event => {
   const target = event.target.closest('[data-page]');
@@ -137,6 +234,12 @@ try {
   const saved = await loadProgress();
   if (saved) {
     state.settings = normalizeSettings(saved.settings);
+    if (saved.driveSettings) state.driveSettings = saved.driveSettings;
+    state.driveTutorialComplete = saved.driveTutorialComplete === true;
+    if (saved.paints && typeof saved.paints === 'object') {
+      for (const id of Object.keys(CARS)) if (/^#[0-9a-f]{6}$/i.test(saved.paints[id] || '')) state.paints[id] = saved.paints[id];
+    }
+    if (Object.hasOwn(CARS, saved.selectedCar)) state.selectedCar = saved.selectedCar;
     if (saved.career?.version === 1 && saved.career.driver?.name) state.career = saved.career;
   }
 } catch { toast('Saved progress could not be loaded.'); }
@@ -144,6 +247,40 @@ renderPages(); navigate('home');
 try {
   const { createShowroom } = await import('./showroom.js');
   showroom = createShowroom(document.querySelector('#showroom'), state.settings);
+  const carButtons = [...document.querySelectorAll('[data-car]')];
+  function markCar(id) {
+    carButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.car === id)));
+    const car = CARS[id];
+    document.querySelector('#car-title').textContent = car.name;
+    document.querySelector('#car-index').textContent = id.slice(-2);
+    document.querySelector('#car-description').textContent = car.description;
+    document.querySelector('#car-power').innerHTML = car.power + ' <em>kW</em>';
+    document.querySelector('#car-weight').innerHTML = car.weight + ' <em>kg</em>';
+    document.querySelector('#car-class').textContent = car.className;
+    document.querySelector('#car-class-label').textContent = car.className.toUpperCase() + ' CLASS';
+  }
+  async function displayCar(id, save = false) {
+    carButtons.forEach(button => { button.disabled = true; });
+    try {
+      if (await showroom.selectCar(id, state.paints[id])) {
+        markCar(id);
+        state.selectedCar = id;
+        document.querySelector('#scene-error').hidden = true;
+        if (save) await persist();
+        return true;
+      }
+    } catch (error) {
+      console.error('Car loading or saving failed', error);
+      if (save) toast('Could not load or save the car selection.');
+      else document.querySelector('#scene-error').hidden = false;
+      return false;
+    } finally {
+      carButtons.forEach(button => { button.disabled = false; });
+    }
+  }
+  selectShowroomCar = displayCar;
+  carButtons.forEach(button => button.onclick = () => displayCar(button.dataset.car, true));
+  await displayCar(state.selectedCar);
 } catch (error) {
   console.error('Showroom initialization failed', error);
   document.querySelector('#scene-error').hidden = false;

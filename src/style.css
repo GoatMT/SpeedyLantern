@@ -38,8 +38,12 @@ main { width: 100%; flex: 1; }
 .art-grid { position: absolute; inset: 48% -40% -50% -40%; transform: perspective(350px) rotateX(58deg); transform-origin: top; opacity: .32; background-image: linear-gradient(#6c829b55 1px,transparent 1px),linear-gradient(90deg,#6c829b55 1px,transparent 1px); background-size: 48px 48px; mask-image: linear-gradient(transparent,#000 40%,transparent); }
 #showroom { width: 100%; height: 100%; display: block; position: absolute; inset: 0; touch-action: none; }
 #scene-error { position: absolute; top: 45%; left: 15%; color: var(--muted); }
-.art-caption { position: absolute; right: 5vw; bottom: 22px; display: flex; align-items: center; gap: 9px; color: #a8b9cf; letter-spacing: 2px; font-size: 10px; font-weight: 700; pointer-events: none; }
+.art-caption { position: absolute; right: 5vw; bottom: 65px; display: flex; align-items: center; gap: 9px; color: #a8b9cf; letter-spacing: 2px; font-size: 10px; font-weight: 700; pointer-events: none; }
 .caption-line { height: 1px; width: 26px; background: var(--gold); }
+.car-selector { position: absolute; right: 5vw; bottom: 18px; display: flex; gap: 6px; }
+.car-selector button { border: 1px solid #43516a; border-radius: 5px; background: #111c2d; padding: 8px 11px; font-size: 11px; font-weight: 700; color: #b4c2d6; }
+.car-selector button[aria-pressed=true] { border-color: var(--gold); color: var(--gold); background: #292719; }
+.car-selector button:disabled { opacity: .65; cursor: wait; }
 .hero-copy { padding: clamp(65px, 8vw, 125px) 0 60px clamp(24px, 6vw, 100px); width: 51%; pointer-events: none; }
 .hero-copy button { pointer-events: auto; }
 .eyebrow { display: flex; align-items: center; gap: 10px; color: var(--gold); letter-spacing: 2.7px; font-weight: 750; font-size: 11px; }
@@ -108,7 +112,8 @@ dialog h2 { margin: 12px 0; }
   .hero-copy p { margin-bottom: 18px; }
   .hero-art { position: relative; inset: auto; order: 1; height: 270px; z-index: 0; }
   .hero-copy { position: relative; z-index: 1; }
-  .art-caption { bottom: 10px; right: 20px; }
+  .art-caption { bottom: 49px; right: 20px; font-size: 9px; }
+  .car-selector { bottom: 10px; right: 20px; }
   .edition { display: none; }
   .section-heading { margin-top: 26px; }
   .metrics { grid-template-columns: 1fr; }
@@ -116,4 +121,53 @@ dialog h2 { margin: 12px 0; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; transition-duration: .01ms !important; }
+}
+.driving { overflow: hidden; }
+.driving .topbar, .driving footer { display: none; }
+.drive-page { position: fixed; inset: 0; background: #223449; overflow: hidden; }
+.drive-canvas { width: 100%; height: 100%; display: block; outline: none !important; touch-action: none; }
+.drive-loading { position: absolute; inset: 0; display: grid; place-items: center; color: var(--gold); }
+.drive-hud { position: absolute; inset: 0; pointer-events: none; }
+.drive-top { position: absolute; top: max(16px, env(safe-area-inset-top)); left: 18px; right: 18px; display: flex; justify-content: space-between; align-items: center; }
+.drive-badge, .drive-top button, .drive-instruments, .lesson-tip, .touch-drive button, .touch-shift button {
+  background: #0d1625df; border: 1px solid #52627a; border-radius: 7px; color: #edf2fa;
+}
+.drive-badge { padding: 10px 14px; font-size: 11px; font-weight: 800; letter-spacing: 1.4px; color: var(--gold); }
+.drive-top button, .lesson-tip button { pointer-events: auto; padding: 10px 15px; font-weight: 700; }
+.drive-instruments { position: absolute; bottom: max(18px, env(safe-area-inset-bottom)); left: 18px; display: flex; gap: clamp(12px, 2.4vw, 35px); padding: 15px 18px; align-items: center; }
+.drive-instruments small, .drive-instruments strong { display: block; }
+.drive-instruments small { color: #a9b9ce; font-size: 9px; font-weight: 800; letter-spacing: 1px; }
+.drive-instruments strong { font-size: clamp(17px, 2.5vw, 30px); font-variant-numeric: tabular-nums; }
+.drive-instruments > div:first-child strong { color: var(--gold); font-size: clamp(32px, 4.5vw, 58px); line-height: 1; }
+.boost-meter span { display: block; width: 75px; height: 7px; background: #344154; border-radius: 4px; margin-top: 9px; overflow: hidden; }
+.boost-meter i { display: block; height: 100%; width: 100%; background: var(--gold); }
+.lesson-tip { position: absolute; top: 70px; left: 18px; display: flex; align-items: center; gap: 10px; padding: 8px 10px 8px 14px; color: var(--gold); font-size: 13px; font-weight: 700; }
+.lesson-tip button { background: transparent; border: 0; color: #b6c3d5; }
+.drive-overlay { position: absolute; inset: 0; background: #070d19aa; display: grid; place-items: center; padding: 16px; overflow: auto; }
+.drive-panel { background: #121c2b; border: 1px solid #465570; border-radius: 12px; padding: clamp(20px, 3vw, 36px); width: min(530px, 100%); box-shadow: 0 16px 60px #0006; }
+.drive-panel p { color: var(--muted); line-height: 1.5; }
+.drive-options { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 10px; margin: 20px 0; }
+.drive-options select { padding: 10px 6px; }
+.drive-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.drive-actions button { min-height: 42px; padding: 10px 13px; }
+.drive-actions button:disabled { opacity: .5; cursor: wait; }
+.touch-drive, .touch-shift { display: none; }
+.force-controls .touch-drive { position: absolute; bottom: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: end; }
+.force-controls .touch-drive div, .force-controls .touch-shift { display: flex; gap: 6px; }
+.force-controls .touch-drive button, .force-controls .touch-shift button { pointer-events: auto; min-width: 44px; min-height: 48px; padding: 7px; font-weight: 700; touch-action: none; }
+.force-controls .touch-shift:not([hidden]) { position: absolute; right: 12px; bottom: 70px; }
+.force-controls .drive-instruments { bottom: 76px; left: 12px; }
+@media (pointer: coarse) {
+  .touch-drive { position: absolute; bottom: max(12px, env(safe-area-inset-bottom)); left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: end; }
+  .touch-drive div, .touch-shift { display: flex; gap: 6px; }
+  .touch-drive button, .touch-shift button { pointer-events: auto; min-width: 44px; min-height: 48px; padding: 7px; font-weight: 700; touch-action: none; }
+  .touch-shift { position: absolute; right: 12px; bottom: 70px; }
+  .drive-instruments { bottom: 76px; left: 12px; gap: 9px; padding: 8px 10px; }
+}
+@media (max-width: 580px) {
+  .drive-options { grid-template-columns: 1fr; gap: 8px; }
+  .drive-options select { margin-top: 3px; }
+  .drive-instruments { flex-wrap: wrap; max-width: calc(100% - 24px); gap: 8px 12px; }
+  .drive-instruments strong { font-size: 15px; }
+  .drive-badge { font-size: 9px; }
 }
