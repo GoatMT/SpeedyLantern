@@ -62,7 +62,7 @@ export function createDrive(canvas, hud, options) {
   engine.setHardwareScalingLevel(scale);
   const scene = new Scene(engine);
   scene.clearColor = new Color4(0, 0, 0, 0);
-  scene.fogMode = Scene.FOGMODE_EXP2; scene.fogDensity = 0.0018;
+  scene.fogMode = Scene.FOGMODE_EXP2; scene.fogDensity = options.clarity ? 0.001 : 0.0018;
   scene.fogColor = new Color3(0.70, 0.76, 0.78);
   const camera = new FreeCamera('chase camera', new Vector3(-108, 3.1, -0.01), scene);
   camera.minZ = 0.1; camera.maxZ = 700;
@@ -77,7 +77,7 @@ export function createDrive(canvas, hud, options) {
   const root = new TransformNode('vehicle motion', scene);
   const shadow = createVehicleShadow(scene);
   const smokeMat = new StandardMaterial('tire smoke', scene);
-  smokeMat.diffuseColor = new Color3(0.65, 0.68, 0.72); smokeMat.alpha = 0.22;
+  smokeMat.diffuseColor = new Color3(0.65, 0.68, 0.72); smokeMat.alpha = options.clarity ? 0.14 : 0.22;
   const smoke = Array.from({ length: 16 }, () => {
     const mesh = MeshBuilder.CreateSphere('smoke puff', { diameter: 1, segments: 5 }, scene);
     mesh.material = smokeMat; mesh.isVisible = false;
@@ -194,7 +194,7 @@ export function createDrive(canvas, hud, options) {
     const dt = Math.min(engine.getDeltaTime()/1000, 0.05);
     if (!paused && vehicle.slipping && prefs.weather === 'dry') {
       smokeTime += dt;
-      if (smokeTime > 0.045) {
+      if (smokeTime > (options.clarity ? 0.085 : 0.045)) {
         smokeTime = 0;
         const particle = smoke[puff++ % smoke.length];
         particle.life = 0.7;

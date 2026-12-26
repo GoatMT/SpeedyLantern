@@ -1,6 +1,7 @@
 export const SAVE_VERSION = 1;
 export const DEFAULT_SETTINGS = Object.freeze({
   quality: 'auto',
+  clarity: false,
   motion: true,
   sound: true
 });
@@ -41,6 +42,7 @@ export function createCareer(name) {
 export function normalizeSettings(settings = {}) {
   return {
     quality: ['auto', 'low', 'high'].includes(settings.quality) ? settings.quality : 'auto',
+    clarity: typeof settings.clarity === 'boolean' ? settings.clarity : false,
     motion: typeof settings.motion === 'boolean' ? settings.motion : true,
     sound: typeof settings.sound === 'boolean' ? settings.sound : true
   };

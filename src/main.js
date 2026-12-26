@@ -408,6 +408,7 @@ function renderPages() {
   document.querySelector('#settings').innerHTML = `<div class="eyebrow"><span></span> PREFERENCES</div><h2>Settings</h2>
     <form id="settings-form" class="settings-form">
       <label>Graphics quality<select name="quality">${['auto','low','high'].map(q => `<option value="${q}" ${s.quality === q ? 'selected' : ''}>${q[0].toUpperCase()+q.slice(1)}</option>`).join('')}</select></label>
+      <label class="check"><input name="clarity" type="checkbox" ${s.clarity ? 'checked' : ''}/> Competitive clarity · keep track cues sharp</label>
       <label class="check"><input name="motion" type="checkbox" ${s.motion ? 'checked' : ''}/> Showroom camera motion</label>
       <label class="check"><input name="sound" type="checkbox" ${s.sound ? 'checked' : ''}/> Enable game audio when available</label>
       <button class="primary">Save settings →</button>
@@ -416,7 +417,7 @@ function renderPages() {
     event.preventDefault();
     if (blockWhileCloudSyncs()) return;
     const form = new FormData(event.currentTarget);
-    state.settings = normalizeSettings({ quality: form.get('quality'), motion: form.has('motion'), sound: form.has('sound') });
+    state.settings = normalizeSettings({ quality: form.get('quality'), clarity: form.has('clarity'), motion: form.has('motion'), sound: form.has('sound') });
     showroom?.applySettings(state.settings);
     try { await persist(); toast('Settings saved.'); } catch { toast('Could not save settings on this device.'); }
   };
@@ -512,7 +513,7 @@ function navigate(next, rentalApproved = false) {
       driveSession = mountDrive(section, {
         car: state.selectedCar, paint: state.paints[state.selectedCar], preferences: state.driveSettings,
         trackId: state.selectedTrack,
-        sound: state.settings.sound, quality: state.settings.quality,
+        sound: state.settings.sound, quality: state.settings.quality, clarity: state.settings.clarity,
         tier: state.career?.tier || 'Bronze', seed: (state.career?.raceHistory?.length || 0)+1,
         exclude: state.career?.driver?.name || '',
         tutorialComplete: state.driveTutorialComplete,

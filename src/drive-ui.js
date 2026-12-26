@@ -119,7 +119,7 @@ export function mountDrive(section, options) {
   }
   const drive = createDrive(canvas, section, {
     car: options.car, paint: options.paint, preferences: prefs, sound: options.sound, trackId: track.id,
-    quality: options.quality, tier: options.tier, seed: options.seed, exclude: options.exclude,
+    quality: options.quality, clarity: options.clarity, tier: options.tier, seed: options.seed, exclude: options.exclude,
     onPause: () => pause(), onCamera: camera => {
       section.querySelector('[data-drive=camera]').textContent = `${camera} · C`;
     }, onTelemetry: telemetry => {
