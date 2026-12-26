@@ -1,11 +1,12 @@
 import { createDrive, normalizeDriveSettings } from './drive.js';
 import { circuitMap } from './physics/circuit.js';
 import { CLUBS } from './physics/race.js';
+import { DEFAULT_TRACK, TRACK_LIST, getTrack } from './tracks.js';
 
 export function mountDrive(section, options) {
   let prefs = normalizeDriveSettings(options.preferences), paused = true, ready = false, disposed = false;
   let lesson = options.tutorialComplete ? 4 : 0;
-  const map = circuitMap();
+  let track = getTrack(options.trackId || DEFAULT_TRACK), map = circuitMap(track.id);
   const formatTime = seconds => {
     const tenths = Math.round(seconds*10), minutes = Math.floor(tenths/600), rest = (tenths%600)/10;
     return minutes + ':' + rest.toFixed(1).padStart(4, '0');
@@ -15,7 +16,7 @@ export function mountDrive(section, options) {
     <canvas class="drive-canvas" tabindex="0" aria-label="Driving practice area"></canvas>
     <div class="drive-hud">
       <div class="drive-top">
-        <div class="track-ident"><i class="track-bar"></i><div><small>SPEEDY LANTERN / RACE SESSION</small><strong>Lantern Park</strong></div></div>
+        <div class="track-ident"><i class="track-bar"></i><div><small>SPEEDY LANTERN / RACE SESSION</small><strong data-track-name>${track.name}</strong></div></div>
         <div class="drive-tools"><button data-drive="camera">Camera</button><button data-drive="pause">Ⅱ &nbsp; Pause</button></div>
       </div>
       <div class="race-status" data-race-status><strong data-position>6 / 6</strong><span data-lap>LAP 1 / 3</span><small data-time>0:00.0</small></div>
@@ -57,15 +58,17 @@ export function mountDrive(section, options) {
     <div class="drive-overlay">
       <div class="drive-panel">
         <div class="eyebrow"><span></span> RACE CONTROL</div>
-        <h2 data-drive-title>Lantern Park</h2>
+        <h2 data-drive-title>${track.name}</h2>
         <p data-drive-status>Loading your car…</p>
         <div class="drive-options">
+          <label>Circuit<select name="track">${TRACK_LIST.map(item => `<option value="${item.id}" ${item.id === track.id ? 'selected' : ''}>${item.name}</option>`).join('')}</select></label>
           <label>Session<select name="session"><option value="race">3-lap race</option><option value="free">Free drive</option></select></label>
           <label>Keyboard layout<select name="layout"><option value="wasd">WASD</option><option value="arrows">Arrow keys</option></select></label>
           <label>Transmission<select name="gearbox"><option value="automatic">Automatic</option><option value="manual">Manual</option></select></label>
           <label>Surface conditions<select name="weather"><option value="dry">Dry</option><option value="wet">Wet</option></select></label>
           <label>On-screen controls<select name="onScreen"><option value="auto">Automatic</option><option value="always">Always show</option></select></label>
         </div>
+        <div class="track-preview" aria-live="polite"><div><small data-track-region>${track.region}</small><b data-track-difficulty>${track.difficulty}</b></div><p data-track-description>${track.description}</p></div>
         <p class="drive-key-guide"></p>
         <div class="drive-actions">
           <button class="primary" data-drive="resume" disabled>Start race →</button>
@@ -84,7 +87,8 @@ export function mountDrive(section, options) {
   const selects = [...section.querySelectorAll('.drive-options select')];
   const sessionSelect = section.querySelector('[name=session]');
   function updateControls() {
-    for (const select of selects) select.value = select.name === 'session' ? mode : prefs[select.name];
+    for (const select of selects) select.value = select.name === 'session' ? mode
+      : select.name === 'track' ? track.id : prefs[select.name];
     section.querySelector('[data-race-status]').hidden = mode !== 'race';
     section.classList.toggle('force-controls', prefs.onScreen === 'always');
     const keys = prefs.layout === 'wasd' ? 'W / S / A / D' : '↑ / ↓ / ← / →';
@@ -110,7 +114,7 @@ export function mountDrive(section, options) {
     section.querySelector('[data-lesson]').textContent = messages[lesson];
   }
   const drive = createDrive(canvas, section, {
-    car: options.car, paint: options.paint, preferences: prefs, sound: options.sound,
+    car: options.car, paint: options.paint, preferences: prefs, sound: options.sound, trackId: track.id,
     quality: options.quality, tier: options.tier, seed: options.seed, exclude: options.exclude,
     onPause: () => pause(), onTelemetry: telemetry => {
       updateLesson(telemetry);
@@ -149,7 +153,7 @@ export function mountDrive(section, options) {
     onFinish: result => {
       finished = true; paused = true; overlay.hidden = false;
       section.querySelector('[data-drive-title]').textContent = 'Race complete';
-      status.textContent = 'Position ' + result.position + ' of ' + result.total + ' · ' + formatTime(result.elapsed);
+      status.textContent = track.name + ' · Position ' + result.position + ' of ' + result.total + ' · ' + formatTime(result.elapsed);
       resume.textContent = 'Race again →';
       const next = options.onFinish?.(result);
       if (next) drive.updateRaceOptions(next);
@@ -158,7 +162,7 @@ export function mountDrive(section, options) {
   function pause() {
     if (disposed) return;
     paused = true; drive.setPaused(true); overlay.hidden = false;
-    section.querySelector('[data-drive-title]').textContent = ready ? 'Session paused' : 'Lantern Park';
+    section.querySelector('[data-drive-title]').textContent = ready ? 'Session paused' : track.name;
     resume.textContent = ready ? 'Resume session →' : mode === 'race' ? 'Start race →' : 'Start free drive →';
   }
   function start() {
@@ -172,7 +176,22 @@ export function mountDrive(section, options) {
     resume.textContent = mode === 'race' ? 'Start race →' : 'Start free drive →';
     updateControls();
   };
-  selects.filter(select => select !== sessionSelect).forEach(select => select.onchange = () => {
+  selects.find(select => select.name === 'track').onchange = event => {
+    track = getTrack(event.currentTarget.value);
+    map = circuitMap(track.id);
+    drive.setTrack(track.id);
+    const paths = section.querySelectorAll('.track-map path');
+    paths.forEach(path => path.setAttribute('d', map.path));
+    section.querySelector('[data-track-name]').textContent = track.name;
+    section.querySelector('[data-drive-title]').textContent = track.name;
+    section.querySelector('[data-track-region]').textContent = track.region;
+    section.querySelector('[data-track-difficulty]').textContent = track.difficulty;
+    section.querySelector('[data-track-description]').textContent = track.description;
+    status.textContent = ready ? `Race five rivals over ${track.laps} laps or explore the circuit in free drive.` : 'Loading your car…';
+    resume.textContent = mode === 'race' ? 'Start race →' : 'Start free drive →';
+    options.onTrackChange?.(track);
+  };
+  selects.filter(select => select !== sessionSelect && select.name !== 'track').forEach(select => select.onchange = () => {
     prefs = normalizeDriveSettings({ ...prefs, [select.name]: select.value });
     drive.setPreferences(prefs); updateControls(); options.onPreferences(prefs);
   });
@@ -214,7 +233,7 @@ export function mountDrive(section, options) {
   drive.ready.then(() => {
     if (disposed) return;
     ready = true; resume.disabled = false;
-    status.textContent = 'Race five rivals over three laps or explore the circuit in free drive.';
+    status.textContent = `Race five rivals over ${track.laps} laps or explore ${track.name} in free drive.`;
   }).catch(error => {
     console.error('Practice loading failed', error);
     if (!disposed) status.textContent = 'The car could not be loaded. Exit and try again.';

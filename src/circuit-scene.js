@@ -7,7 +7,8 @@ import { CubeTexture } from '@babylonjs/core/Materials/Textures/cubeTexture.js';
 import { Texture } from '@babylonjs/core/Materials/Textures/texture.js';
 import { Color3 } from '@babylonjs/core/Maths/math.color.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
-import { CIRCUIT, circuitPoint, nearestCircuit, ROAD_HALF_WIDTH, BARRIER_DISTANCE } from './physics/circuit.js';
+import { circuitPoint, nearestCircuit } from './physics/circuit.js';
+import { DEFAULT_TRACK, getTrack, trackCircuit } from './tracks.js';
 
 export function createVehicleShadow(scene) {
   const shadow = MeshBuilder.CreateDisc('vehicle contact shadow', { radius: 1, tessellation: 48 }, scene);
@@ -28,7 +29,10 @@ export function createVehicleShadow(scene) {
 }
 
 // All scenery is generated locally. Repeated objects share geometry and materials.
-export function createCircuitEnvironment(scene) {
+export function createCircuitEnvironment(scene, trackId = DEFAULT_TRACK) {
+  const track = getTrack(trackId), circuit = trackCircuit(track.id);
+  const roadHalfWidth = track.roadHalfWidth, barrierDistance = track.barrierDistance;
+  const meshSnapshot = new Set(scene.meshes), materialSnapshot = new Set(scene.materials), textureSnapshot = new Set(scene.textures);
   let seed = 1847;
   const random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
   function material(name, color, shine = 0.04) {
@@ -39,8 +43,8 @@ export function createCircuitEnvironment(scene) {
     return m;
   }
   const asphalt = material('circuit asphalt', [0.24, 0.25, 0.26], 0.10);
-  const grass = material('sunlit turf', [0.23, 0.30, 0.15]);
-  const gravel = material('gravel runoff', [0.49, 0.43, 0.32]);
+  const grass = material('sunlit terrain', track.palette.turf);
+  const gravel = material('circuit runoff', track.palette.runoff);
   const white = material('painted white', [0.87, 0.86, 0.79]);
   const kerb = material('painted kerbs', [1, 1, 1]);
   kerb.diffuseColor = Color3.White();
@@ -50,7 +54,7 @@ export function createCircuitEnvironment(scene) {
   const bark = material('tree trunks', [0.24, 0.19, 0.13]);
   const hill = material('distant hills', [0.28, 0.38, 0.26]);
   const concrete = material('grandstand concrete', [0.37, 0.40, 0.39]);
-  const accent = material('Lantern circuit blue', [0.06, 0.29, 0.42]);
+  const accent = material(track.name+' circuit accent', track.palette.accent);
   const ground = MeshBuilder.CreateGround('landscape', { width: 1800, height: 1800 }, scene);
   ground.position.y = -0.15; ground.material = grass; ground.freezeWorldMatrix();
 
@@ -81,9 +85,9 @@ export function createCircuitEnvironment(scene) {
       const canvas = document.createElement('canvas'); canvas.width = canvas.height = 128;
       const ctx = canvas.getContext('2d');
       const gradient = ctx.createLinearGradient(0, 0, 0, 128);
-      gradient.addColorStop(0, face === 3 ? '#60634d' : '#6995b6');
-      gradient.addColorStop(0.48, face === 3 ? '#60634d' : '#d1d9d2');
-      gradient.addColorStop(0.56, '#738369'); gradient.addColorStop(1, '#424936');
+      gradient.addColorStop(0, track.palette.sky[0]);
+      gradient.addColorStop(0.48, track.palette.sky[1]);
+      gradient.addColorStop(0.56, track.palette.sky[2]); gradient.addColorStop(1, '#424936');
       ctx.fillStyle = gradient; ctx.fillRect(0,0,128,128);
       if (face !== 3) {
         const sun = ctx.createRadialGradient(32,32,0,32,32,27);
@@ -97,9 +101,9 @@ export function createCircuitEnvironment(scene) {
   }
   function ribbon(name, a, b, yA, yB, mat, colors) {
     const positions = [], indices = [], normals = [], uvs = [], vertexColors = [];
-    for (let i = 0; i < CIRCUIT.length; i++) {
-      const j = (i+1)%CIRCUIT.length;
-      const p = [circuitPoint(i,a), circuitPoint(i,b), circuitPoint(j,a), circuitPoint(j,b)];
+    for (let i = 0; i < circuit.length; i++) {
+      const j = (i+1)%circuit.length;
+      const p = [circuitPoint(i,a,track.id), circuitPoint(i,b,track.id), circuitPoint(j,a,track.id), circuitPoint(j,b,track.id)];
       const index = positions.length/3;
       for (let k = 0; k < 4; k++) {
         positions.push(p[k].x, k%2 ? yB : yA, p[k].z);
@@ -115,14 +119,14 @@ export function createCircuitEnvironment(scene) {
     data.applyToMesh(mesh); mesh.material = mat; mesh.freezeWorldMatrix();
     return mesh;
   }
-  const w = ROAD_HALF_WIDTH;
+  const w = roadHalfWidth;
   ribbon('road surface', -w, w, 0.02, 0.02, asphalt);
   for (const side of [-1, 1]) {
     ribbon('gravel trap', side*(w+1.25), side*(w+4.5), -0.05, -0.05, gravel);
     ribbon('white edge line', side*(w-0.24), side*w, 0.035, 0.035, white);
     ribbon('red white kerbs', side*w, side*(w+1.25), 0.04, 0.075, kerb,
       i => Math.floor(i/2)%2 ? [0.82,0.82,0.76] : [0.70,0.10,0.075]);
-    const r = side*BARRIER_DISTANCE;
+    const r = side*barrierDistance;
     for (const h of [0.34, 0.68, 1.02]) ribbon('armco rail', r, r, h, h+0.16, rail);
   }
   function box(name, x, y, z, width, height, depth, mat) {
@@ -138,13 +142,13 @@ export function createCircuitEnvironment(scene) {
   post.material = rail; post.isVisible = false;
   const fenceLines = [];
   for (const side of [-1, 1]) {
-    for (let i = 0; i < CIRCUIT.length; i += 2) {
-      const p = circuitPoint(i, side*BARRIER_DISTANCE);
+    for (let i = 0; i < circuit.length; i += 2) {
+      const p = circuitPoint(i, side*barrierDistance, track.id);
       instance(post, 'rail upright', p.x, 0.48, p.z, 1, 1, 1);
     }
-    for (let i = 0; i < CIRCUIT.length; i += 2) {
-      const a = circuitPoint(i, side*(BARRIER_DISTANCE+0.1));
-      const b = circuitPoint((i+2)%CIRCUIT.length, side*(BARRIER_DISTANCE+0.1));
+    for (let i = 0; i < circuit.length; i += 2) {
+      const a = circuitPoint(i, side*(barrierDistance+0.1), track.id);
+      const b = circuitPoint((i+2)%circuit.length, side*(barrierDistance+0.1), track.id);
       fenceLines.push([new Vector3(a.x,1.1,a.z), new Vector3(a.x,3.2,a.z)]);
       for (const h of [1.65,2.4,3.2])
         fenceLines.push([new Vector3(a.x,h,a.z), new Vector3(b.x,h,b.z)]);
@@ -153,7 +157,7 @@ export function createCircuitEnvironment(scene) {
   const fence = MeshBuilder.CreateLineSystem('catch fencing', { lines: fenceLines }, scene);
   fence.color = new Color3(0.28,0.31,0.29); fence.alpha = 0.65;
   const treePlanes = [];
-  if (typeof document !== 'undefined') {
+  if (['forest','ridge'].includes(track.environment) && typeof document !== 'undefined') {
     for (let variant = 0; variant < 3; variant++) {
       const tex = new DynamicTexture('woodland '+variant, 512, scene, true);
       const ctx = tex.getContext(); ctx.clearRect(0,0,512,512);
@@ -196,9 +200,10 @@ export function createCircuitEnvironment(scene) {
   trunk.material = bark; trunk.isVisible = false;
   const crown = MeshBuilder.CreateSphere('canopy source', { diameter: 2, segments: 5 }, scene);
   crown.material = foliage; crown.isVisible = false;
-  for (let i = 0; i < 520; i++) {
+  const treeCount = track.environment === 'forest' ? 520 : track.environment === 'ridge' ? 340 : 0;
+  for (let i = 0; i < treeCount; i++) {
     const x = (random()-0.5)*510, z = (random()-0.5)*360-35;
-    if (nearestCircuit(x,z).distance < 30 || (Math.abs(x)<72 && z< -19 && z> -55)) continue;
+    if (nearestCircuit(x,z,track.id).distance < 30 || (Math.abs(x)<72 && z< -19 && z> -55)) continue;
     const h = 4+random()*5, r = 1.5+random()*2.4;
     if (treePlanes.length) {
       const source = treePlanes[Math.floor(random()*treePlanes.length)], angle = random()*Math.PI;
@@ -215,17 +220,57 @@ export function createCircuitEnvironment(scene) {
   }
   const mountain = MeshBuilder.CreateSphere('hill source', { diameter: 2, segments: 9 }, scene);
   mountain.material = hill; mountain.isVisible = false;
-  for (let i = 0; i < 26; i++) {
-    const a = i/26*Math.PI*2, radius = 410+random()*65;
-    instance(mountain, 'foothills', Math.cos(a)*radius, -5, Math.sin(a)*radius-45,
-      48+random()*65, 12+random()*23, 45+random()*48, random()*6.28);
+  if (track.environment === 'forest' || track.environment === 'ridge') {
+    for (let i = 0; i < 26; i++) {
+      const a = i/26*Math.PI*2, radius = 410+random()*65;
+      instance(mountain, 'foothills', Math.cos(a)*radius, -5, Math.sin(a)*radius-45,
+        48+random()*65, 12+random()*23, 45+random()*48, random()*6.28);
+    }
+  }
+  if (track.environment === 'harbour') {
+    const water = material('Lantern Bay water', [0.08,0.25,0.32], 0.74);
+    water.specularPower = 96;
+    const sea = MeshBuilder.CreateGround('harbour water', { width: 900, height: 260 }, scene);
+    sea.position.set(0,-0.11,-285); sea.material = water; sea.freezeWorldMatrix();
+    const crane = material('dock crane safety paint', [0.81,0.39,0.11]);
+    const craneDark = material('dock crane steel', [0.16,0.21,0.24], 0.45);
+    for (const x of [-112,-24,74,145]) {
+      box('freight warehouse', x, 6, 58, 55, 12, 30, dark);
+      box('warehouse roof', x, 12.2, 58, 58, 0.7, 33, concrete);
+      for (let bay = -2; bay <= 2; bay++)
+        box('warehouse door', x+bay*9, 3.4, 42.7, 7.5, 5.8, 0.2, craneDark);
+      box('container stack', x-13, 2, 82, 22, 4, 10, accent);
+      box('container stack', x+11, 2, 84, 22, 4, 10, crane);
+      box('container stack', x-13, 6, 82, 22, 4, 10, dark);
+      box('container ribs', x-13, 4, 76.8, 22, 0.2, 0.2, concrete);
+      box('container ribs', x+11, 4, 78.8, 22, 0.2, 0.2, concrete);
+    }
+    for (const x of [-145,-48,54,142]) {
+      box('port crane tower', x, 14, 91, 1.4, 28, 1.4, craneDark);
+      box('port crane boom', x+13, 28, 91, 27, 1.2, 1.2, crane);
+      box('port crane counterweight', x-7, 28, 91, 8, 2.4, 3, craneDark);
+      box('port crane cable', x+22, 20, 91, 0.28, 15, 0.28, dark);
+    }
+  }
+  if (track.environment === 'speedway') {
+    const floodlight = material('floodlight housing', [0.85,0.84,0.73], 0.3);
+    for (const side of [-1,1]) for (let x = -122; x <= 138; x += 52) {
+      const z = side*34;
+      const pole = MeshBuilder.CreateCylinder('speedway light mast', { height: 18, diameter: 0.48, tessellation: 8 }, scene);
+      pole.position.set(x,9,z); pole.material = rail; pole.freezeWorldMatrix();
+      box('speedway light bank', x, 18.1, z, 5.6, 0.42, 1.15, floodlight);
+      box('spectator grandstand', x, 3.5, z-side*7, 44, 7, 11, concrete);
+      for (let row = 0; row < 4; row++)
+        box('speedway seating', x, 1.5+row*0.92, z-side*(1.8+row*1.5), 41, 0.55, 1.3, row%2 ? accent : dark);
+    }
   }
   // Pit wall and stepped grandstand inside the circuit.
-  box('pit building', -12, 2.1, -40, 82, 4.2, 9, concrete);
-  box('pit roof', -12, 4.4, -40, 85, 0.38, 10.5, dark);
-  box('pit fascia', -12, 3.65, -35.3, 82, 0.55, 0.16, accent);
-  for (let x = -50; x <= 26; x += 5)
-    box('pit garage door', x, 1.4, -35.42, 3.9, 2.45, 0.14, dark);
+  const pit = track.pit;
+  box('pit building', pit.x, 2.1, pit.z, 82, 4.2, 9, concrete);
+  box('pit roof', pit.x, 4.4, pit.z, 85, 0.38, 10.5, dark);
+  box('pit fascia', pit.x, 3.65, pit.z+4.7, 82, 0.55, 0.16, accent);
+  for (let x = pit.x-38; x <= pit.x+38; x += 5)
+    box('pit garage door', x, 1.4, pit.z+4.58, 3.9, 2.45, 0.14, dark);
   for (let row = 0; row < 5; row++)
     box('grandstand seating', 54, 0.45+row*0.48, -35-row*1.15, 24, 0.5, 1.2, row%2 ? accent : concrete);
   // Start line and grid boxes follow the straight.
@@ -244,17 +289,32 @@ export function createCircuitEnvironment(scene) {
   box('gantry crossbeam', -53, 7.3, 0, 0.55, 0.55, 37, dark);
   box('gantry sign backing', -53.2, 6.7, 0, 0.35, 2.1, 19, accent);
   if (typeof document !== 'undefined') {
-    const signTexture = new DynamicTexture('Lantern Park signage', { width: 1024, height: 128 }, scene, true);
+    const signTexture = new DynamicTexture(track.name+' start signage', { width: 1024, height: 128 }, scene, true);
     const ctx = signTexture.getContext();
     ctx.fillStyle = '#16232b'; ctx.fillRect(0,0,1024,128);
     ctx.fillStyle = '#edbc4f'; ctx.fillRect(0,0,14,128); ctx.fillRect(0,119,1024,9);
     ctx.font = 'italic 900 58px Arial'; ctx.textAlign = 'center'; ctx.fillStyle = '#f3f4ef';
-    ctx.fillText('LANTERN PARK', 512, 78);
+    ctx.fillText(track.name.toUpperCase(), 512, 78);
     signTexture.update();
     const signMaterial = material('gantry sign', [1,1,1], 0);
     signMaterial.diffuseTexture = signTexture; signMaterial.emissiveColor = new Color3(0.25,0.25,0.25);
-    const sign = MeshBuilder.CreatePlane('Lantern Park sign', { width: 18.6, height: 1.9 }, scene);
+    const sign = MeshBuilder.CreatePlane(track.name+' start gantry sign', { width: 18.6, height: 1.9 }, scene);
     sign.position.set(-53.41, 6.7, 0); sign.rotation.y = Math.PI/2; sign.material = signMaterial;
   }
-  return { asphalt };
+  const environmentTexture = scene.environmentTexture;
+  const createdMeshes = scene.meshes.filter(mesh => !meshSnapshot.has(mesh));
+  const createdMaterials = scene.materials.filter(mat => !materialSnapshot.has(mat));
+  const createdTextures = scene.textures.filter(texture => !textureSnapshot.has(texture));
+  let disposed = false;
+  return {
+    asphalt,
+    dispose() {
+      if (disposed) return;
+      disposed = true;
+      if (scene.environmentTexture === environmentTexture) scene.environmentTexture = null;
+      for (const mesh of createdMeshes) mesh.dispose(false, false);
+      for (const mat of createdMaterials) mat.dispose(false, false);
+      for (const texture of createdTextures) texture.dispose();
+    }
+  };
 }

@@ -1,4 +1,5 @@
-import { nearestCircuit, ROAD_HALF_WIDTH } from './circuit.js';
+import { nearestCircuit } from './circuit.js';
+import { DEFAULT_TRACK, getTrack } from '../tracks.js';
 // SI units. Heading increases from world +X toward +Z.
 export const FIXED_STEP = 1 / 120;
 export const VEHICLES = Object.freeze({
@@ -13,22 +14,24 @@ const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const approach = (x, target, rate, dt) => x + (target - x) * (1 - Math.exp(-rate * dt));
 const G = 9.81;
 
-export function createVehicle(id = 'SL-01') {
+export function createVehicle(id = 'SL-01', trackId = DEFAULT_TRACK) {
   const spec = VEHICLES[id];
   if (!spec) throw new Error('Unknown vehicle');
-  return { id, spec, x: -100, z: 0, heading: 0, forward: 0, lateral: 0, yawRate: 0,
+  const track = getTrack(trackId);
+  return { id, trackId: track.id, spec, x: track.start.x, z: track.start.z,
+    heading: track.start.heading, forward: 0, lateral: 0, yawRate: 0,
     steer: 0, gear: 1, rpm: 900, boost: 100, damage: 0, tireTemp: 70,
     acceleration: 0, slipping: false, impact: 0, boostLocked: false };
 }
 
-export function surfaceAt(x, z, weather = 'dry') {
-  const paved = nearestCircuit(x, z).distance <= ROAD_HALF_WIDTH + 1.25;
+export function surfaceAt(x, z, weather = 'dry', trackId = DEFAULT_TRACK) {
+  const paved = nearestCircuit(x, z, trackId).distance <= getTrack(trackId).roadHalfWidth + 1.25;
   return { paved, grip: paved ? (weather === 'wet' ? 0.72 : 1) : 0.46,
     rolling: paved ? 0.015 : 0.075 };
 }
 
 export function stepVehicle(v, input = {}, dt = FIXED_STEP, weather = 'dry') {
-  const s = v.spec, surface = surfaceAt(v.x, v.z, weather);
+  const s = v.spec, surface = surfaceAt(v.x, v.z, weather, v.trackId);
   const throttle = clamp(input.throttle || 0, 0, 1);
   const brake = clamp(input.brake || 0, 0, 1);
   const steerTarget = clamp(input.steer || 0, -1, 1) * s.steer / (1 + Math.abs(v.forward) * 0.018);

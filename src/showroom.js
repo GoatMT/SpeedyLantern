@@ -7,6 +7,7 @@ import { Color3, Color4 } from '@babylonjs/core/Maths/math.color.js';
 import { Vector3 } from '@babylonjs/core/Maths/math.vector.js';
 import { TransformNode } from '@babylonjs/core/Meshes/transformNode.js';
 import { createCircuitEnvironment, createVehicleShadow } from './circuit-scene.js';
+import { DEFAULT_TRACK, getTrack } from './tracks.js';
 import { applyPaint } from './paint.js';
 import { LoadAssetContainerAsync } from '@babylonjs/core/Loading/sceneLoader.js';
 import '@babylonjs/loaders/glTF/index.js';
@@ -14,13 +15,15 @@ import '@babylonjs/core/Cameras/Inputs/arcRotateCameraPointersInput.js';
 
 export const SHOWROOM_CARS = Object.freeze(['SL-03', 'SL-01', 'SL-02']);
 
-export function createShowroomScene(engine) {
+export function createShowroomScene(engine, trackId = DEFAULT_TRACK) {
+  const track = getTrack(trackId);
   const scene = new Scene(engine);
   scene.clearColor = new Color4(0, 0, 0, 0);
   scene.fogMode = Scene.FOGMODE_EXP2;
   scene.fogColor = new Color3(0.70, 0.76, 0.78);
   scene.fogDensity = 0.0015;
-  const camera = new ArcRotateCamera('showroom-camera', -0.95, 1.38, 6.8, new Vector3(-100, 0.65, 0), scene);
+  const camera = new ArcRotateCamera('showroom-camera', -0.95, 1.38, 6.8,
+    new Vector3(track.start.x, 0.65, track.start.z), scene);
   camera.lowerRadiusLimit = 5.3;
   camera.upperRadiusLimit = 16;
   camera.lowerBetaLimit = 0.65;
@@ -33,22 +36,23 @@ export function createShowroomScene(engine) {
   const key = new DirectionalLight('late afternoon sun', new Vector3(-1, -1.5, 0.6), scene);
   key.diffuse = new Color3(1, 0.89, 0.72);
   key.intensity = 1.3;
-  createCircuitEnvironment(scene);
+  const environment = createCircuitEnvironment(scene, track.id);
   const vehicleRoot = new TransformNode('showroom vehicle', scene);
-  vehicleRoot.position.set(-100, 0.025, 0);
-  vehicleRoot.rotation.y = Math.PI;
+  vehicleRoot.position.set(track.start.x, 0.025, track.start.z);
+  vehicleRoot.rotation.y = Math.PI-track.start.heading;
   const shadow = createVehicleShadow(scene);
-  shadow.position.set(-100, 0.045, 0);
-  return { scene, camera, vehicleRoot };
+  shadow.position.set(track.start.x, 0.045, track.start.z);
+  return { scene, camera, vehicleRoot, shadow, environment };
 }
 
 export async function loadCarAsset(scene, source, options = {}) {
   return LoadAssetContainerAsync(source, scene, options);
 }
 
-export function createShowroom(canvas, initialSettings) {
+export function createShowroom(canvas, initialSettings, initialTrack = DEFAULT_TRACK) {
   const engine = new Engine(canvas, true, { alpha: true, preserveDrawingBuffer: false });
-  const { scene, camera, vehicleRoot } = createShowroomScene(engine);
+  const { scene, camera, vehicleRoot, shadow, environment: initialEnvironment } = createShowroomScene(engine, initialTrack);
+  let environment = initialEnvironment, trackId = getTrack(initialTrack).id;
   camera.attachControl(canvas, true);
   let settings = initialSettings, current = null, request = 0, disposed = false;
   let wheels = [], steering = [], elapsed = 0;
@@ -92,6 +96,17 @@ export function createShowroom(canvas, initialSettings) {
   window.addEventListener('resize', resize);
   return {
     applySettings, selectCar,
+    setTrack(value) {
+      const next = getTrack(value);
+      if (next.id === trackId) return next;
+      environment.dispose(); trackId = next.id;
+      environment = createCircuitEnvironment(scene, trackId);
+      vehicleRoot.position.set(next.start.x, 0.025, next.start.z);
+      vehicleRoot.rotation.y = Math.PI-next.start.heading;
+      shadow.position.set(next.start.x, 0.045, next.start.z);
+      camera.setTarget(new Vector3(next.start.x, 0.65, next.start.z));
+      return next;
+    },
     setActive(active) {
       if (active) { engine.resize(); engine.runRenderLoop(render); }
       else engine.stopRenderLoop(render);
@@ -99,7 +114,7 @@ export function createShowroom(canvas, initialSettings) {
     dispose() {
       disposed = true; request++;
       window.removeEventListener('resize', resize);
-      current?.dispose(); scene.dispose(); engine.dispose();
+      current?.dispose(); environment.dispose(); scene.dispose(); engine.dispose();
     }
   };
 }

@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="theme-color" content="#10171f" />
+    <meta name="description" content="Learn what Speedy Lantern stores and how to manage your account, save data and race alerts." />
+    <title>Privacy &amp; Data — Speedy Lantern</title>
+    <link rel="stylesheet" href="./privacy.css" />
+  </head>
+  <body>
+    <header class="privacy-header">
+      <a class="wordmark" href="./" aria-label="Speedy Lantern home"><span>SPEEDY</span> LANTERN <small>MOTORSPORT</small></a>
+      <a class="back-link" href="./">Return to the game <span aria-hidden="true">↗</span></a>
+    </header>
+    <main>
+      <div class="eyebrow"><span></span> PLAYER INFORMATION</div>
+      <h1>Privacy &amp; data</h1>
+      <p class="intro">You can race without an account. If you create one, Speedy Lantern uses the information below to save your career and, if you opt in, deliver race alerts.</p>
+
+      <section>
+        <h2>What is stored</h2>
+        <div class="data-grid">
+          <article><span class="number">01</span><h3>On this device</h3><p>Your career, settings, selected cars, paint and circuit are stored in browser storage. Clearing this browser’s site data removes this local save.</p></article>
+          <article><span class="number">02</span><h3>Your account</h3><p>Firebase Authentication stores the email address and account credentials you use to sign in. Cloud Firestore stores your career progress and game settings under your account ID.</p></article>
+          <article><span class="number">03</span><h3>Race alerts</h3><p>If you enable alerts, Firebase Cloud Messaging registers this browser. The registration token is stored with your account and used to send race result notifications.</p></article>
+        </div>
+      </section>
+
+      <section>
+        <h2>How to manage your data</h2>
+        <ul>
+          <li><strong>Use without an account:</strong> your progress stays in this browser.</li>
+          <li><strong>Turn off alerts:</strong> sign in, open Account and choose “Turn off race alerts.”</li>
+          <li><strong>Delete an account:</strong> sign in, open Account, choose “Delete account and saves,” re-enter your password and confirm. This removes the Firebase account, cloud save and local save in the current browser.</li>
+          <li><strong>Other devices:</strong> deleting an account cannot clear local-only browser data on another device. Clear that device’s Speedy Lantern site data there.</li>
+        </ul>
+      </section>
+
+      <section>
+        <h2>Services and sharing</h2>
+        <p>Account, cloud save and notification features use Firebase Authentication, Cloud Firestore and Firebase Cloud Messaging. Speedy Lantern does not currently integrate game analytics, advertising or payment processing. Your cloud save is protected by account-scoped Firestore rules.</p>
+      </section>
+
+      <section>
+        <h2>How long data stays</h2>
+        <p>Your cloud account and progress stay available until you delete the account. Turning off race alerts removes the saved notification registration. Device-only saves remain in browser storage until you clear them or delete the account from that browser.</p>
+      </section>
+
+      <aside><span class="status-dot"></span><p>Account creation and race alerts are optional. You can keep playing locally if Firebase is unavailable.</p></aside>
+    </main>
+    <footer><span>SPEEDY LANTERN <b> / </b> MOTORSPORT</span><a href="./">Back to the circuit</a></footer>
+  </body>
+</html>

@@ -4,6 +4,7 @@ import { createRace, tickRace, raceStandings, sampleDistance, distanceAtProgress
 import { nearestCircuit, circuitPoint, CIRCUIT } from '../src/physics/circuit.js';
 import { createVehicle } from '../src/physics/vehicle.js';
 import { createCareer, applyRaceResult } from '../src/career.js';
+import { TRACK_LIST } from '../src/tracks.js';
 
 test('each tier has five distinct LSL drivers from distinct clubs', () => {
   for (const tier of ['Bronze','Silver','Gold','Platinum','SSL']) {
@@ -31,6 +32,28 @@ test('circuit sampling and lap tracking wrap correctly', () => {
     tickRace(race, car, 1/120);
   }
   assert.equal(race.finished, true);
+});
+test('every circuit has its own drivable route, map, rivals and complete race distance', () => {
+  const lapLengths = [];
+  for (const track of TRACK_LIST) {
+    const race = createRace({ trackId: track.id, seed: 42 });
+    const car = createVehicle('SL-01', track.id);
+    const start = distanceAtProgress(nearestCircuit(car.x, car.z, track.id).progress, track.id);
+    lapLengths.push(Math.round(race.lapLength));
+    assert.equal(race.trackId, track.id);
+    assert.equal(race.laps, track.laps);
+    assert.equal(race.rivals.length, 5);
+    assert.ok(race.rivals.every(rival => rival.trackId === track.id));
+    assert.ok(track.anchors.length >= 14);
+    race.countdown = 0;
+    for (let d = 1; d <= Math.ceil(race.lapLength*race.laps); d++) {
+      const point = sampleDistance(start+d, 0, track.id);
+      car.x = point.x; car.z = point.z; car.forward = 30;
+      tickRace(race, car, 1/120);
+    }
+    assert.equal(race.finished, true, `${track.name} should finish after its configured laps`);
+  }
+  assert.equal(new Set(lapLengths).size, TRACK_LIST.length, 'each circuit should have a distinct lap length');
 });
 test('career rewards, last place fees and promotions are saved in results', () => {
   let career = createCareer('Driver');

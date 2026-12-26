@@ -1,8 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { NullEngine } from '@babylonjs/core/Engines/nullEngine.js';
+import { MeshBuilder } from '@babylonjs/core/Meshes/meshBuilder.js';
 import { readFile } from 'node:fs/promises';
 import { createShowroomScene, loadCarAsset, SHOWROOM_CARS } from '../src/showroom.js';
+import { createCircuitEnvironment } from '../src/circuit-scene.js';
+import { TRACK_LIST } from '../src/tracks.js';
 
 test('showroom scene creates a camera and circuit environment', () => {
   const engine = new NullEngine();
@@ -13,6 +16,28 @@ test('showroom scene creates a camera and circuit environment', () => {
     assert.ok(scene.getMeshByName('armco rail'));
     scene.render();
     scene.dispose();
+  } finally {
+    engine.dispose();
+  }
+});
+
+test('every selectable venue builds its own 3D environment and releases it cleanly', () => {
+  const engine = new NullEngine();
+  try {
+    for (const track of TRACK_LIST) {
+      const environment = createShowroomScene(engine, track.id);
+      assert.ok(environment.scene.getMaterialByName(track.name+' circuit accent'));
+      assert.ok(environment.scene.getMeshByName('road surface'));
+      const laterAsset = MeshBuilder.CreateBox('late car asset', { size: 1 }, environment.scene);
+      environment.environment.dispose();
+      assert.equal(environment.scene.getMeshByName('road surface'), null);
+      assert.equal(environment.scene.getMeshByName('late car asset'), laterAsset);
+      const replacement = createCircuitEnvironment(environment.scene, track.id);
+      assert.ok(environment.scene.getMeshByName('road surface'));
+      replacement.dispose();
+      assert.equal(environment.scene.getMeshByName('late car asset'), laterAsset);
+      environment.scene.dispose();
+    }
   } finally {
     engine.dispose();
   }

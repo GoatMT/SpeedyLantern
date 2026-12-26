@@ -4,9 +4,11 @@ A browser racing game built with JavaScript, Babylon.js, Vite and original Blend
 
 ## Play
 
-Open the showroom, choose a car and select **Drive circuit**. Race five opponents over three laps at Lantern Park or choose free drive. A career starts in Bronze and advances through Silver, Gold, Platinum and SSL by winning races. Opponents are drawn from the local LSL 2024–2026 rosters by rating, with unique clubs in each grid.
+Open the showroom, choose a car and circuit, then select **Drive circuit**. Race five opponents over three laps or choose free drive. The four venues are Lantern Park, Lantern Bay, Crystal Ridge and Sunset Speedway. Each has its own route, scenery, track map and rival pace. The circuit selection is saved in the current browser.
 
-Create a career to earn prize money, pay last-place fees, purchase cars and houses, expand garage capacity and customize paint. Unowned cars can be rented for a session. Progress is saved in the current browser. Clearing browser data removes it.
+A career starts in Bronze and advances through Silver, Gold, Platinum and SSL by winning races. Opponents are drawn from the local LSL 2024–2026 rosters by rating, with unique clubs in each grid.
+
+Create a career to earn prize money, pay last-place fees, purchase cars and houses, expand garage capacity and customize paint. Unowned cars can be rented for a session. Progress saves in the current browser. Signing in enables cloud saves; if the account has no cloud career yet, the current device save is copied to it.
 
 ## Controls
 
@@ -43,13 +45,55 @@ The production site is in `dist/`. Relative asset paths support GitHub Pages rep
 
 Place this project at the root of its own GitHub repository. In Settings → Pages, choose GitHub Actions as the source. The included workflow builds and deploys on pushes to `main` and supports manual runs from Actions.
 
+## Firebase accounts, cloud saves and race alerts
+
+The web app uses the Firebase project `speedy-lantern`. Firebase Authentication uses email and password. Firestore stores one private progress document per account, and the Firestore rules restrict each account to its own document. Local saves continue to work if Firebase is offline or not configured.
+
+Set up the project in the Firebase console:
+
+1. In **Authentication → Sign-in method**, enable **Email/Password**. In **Authentication → Settings → Authorized domains**, add `goatmt.github.io` if it is not already listed.
+2. Create a **Cloud Firestore** database in production mode.
+3. In **Project settings → Cloud Messaging → Web configuration**, confirm the Web Push certificate matches the VAPID public key supplied for this project.
+4. From the project folder, install or use the Firebase CLI, sign in, and deploy the rules plus race alert, account deletion and setup-check functions:
+
+   ```sh
+   npm install -g firebase-tools
+   firebase login
+   firebase use speedy-lantern
+   firebase deploy --only firestore:rules,functions
+   ```
+
+Cloud Functions deployment requires the Firebase project to use the Blaze billing plan. The browser app itself remains a static GitHub Pages site; Firebase hosts account data and the notification function. The function uses its managed runtime identity, so do not add an Admin SDK service-account JSON file to this repository.
+
+After setup, players can create accounts from the **Sign in** button. **Account → Enable race alerts** asks the browser for notification permission and registers that browser for result alerts. The browser must support service workers and web push, and the notification function must be deployed for completed races to send alerts.
+
+Players can delete an account from **Account → Delete account and saves**. The game asks for the current password and a typed confirmation, then removes the Firebase account and cloud profile. It also clears the local save in the browser where deletion is requested. Local-only saves on other devices have to be cleared on those devices. Account deletion uses a callable Cloud Function, so deploy the functions before announcing that feature.
+
+Signed-in players can use **Account → Check Firebase services** to check the authenticated cloud profile, whether the server check is deployed, and whether the current browser supports web push. The check does not send a notification; opt in and complete a race for the full delivery check.
+
+The [Privacy & data page](public/privacy.html) explains local saves, Firebase account data and optional race alerts.
+
+## Go-live checklist
+
+1. Complete the Firebase Console setup above, deploy `firestore:rules,functions`, and set a billing budget alert before enabling Cloud Functions on Blaze.
+2. Confirm the GitHub Pages URL is listed as an authorized Firebase Authentication domain. Open the deployed site over HTTPS.
+3. Create an account, create a career, finish a race, sign in on a second browser or device, and confirm the cloud career and balance load there.
+4. Enable race alerts, finish a race, and confirm a notification arrives. Turn alerts off and confirm the account panel still works.
+5. Delete a test account. Confirm sign-in is rejected afterward and its cloud career is gone. Confirm the save is removed from the browser used for deletion.
+6. Check the deployed game on a desktop browser and a phone. Try touch steering, the tutorial, the circuit picker, page navigation, privacy link and an offline/reconnect cycle.
+
+The repository build and automated checks can be run locally with `npm test` and `npm run build`. Live account, cloud, push and deletion checks require the Firebase project and a deployed HTTPS site.
+
 ## Project layout
 
 - `src/main.js` and `src/racing-ui.css` provide navigation, the showcase, garage and responsive styling.
 - `src/circuit-scene.js` builds the circuit, scenery and lighting reflections.
+- `src/tracks.js` defines the playable venues and their layout, environment and race settings.
 - `src/showroom.js`, `src/drive.js` and `src/drive-ui.js` handle 3D views, driving and HUD controls.
 - `src/physics/` contains the circuit, fixed-step vehicle simulation, collisions, race timing and rival behavior.
 - `src/career.js`, `src/garage.js` and `src/storage.js` handle career progression, purchases and local saves.
+- `src/firebase.js`, `src/cloud-storage.js`, `src/push.js` and `functions/index.js` handle accounts, cloud saves, web push and account deletion.
+- `public/privacy.html` and `public/privacy.css` explain the game’s data handling.
 - `src/lsl-roster.json` and `public/club-logos/` contain the selected LSL roster data and club logos.
 - `public/models/` contains the GLB exports. Editable projects live in `blender/cars/`.
 - `tests/` contains automated simulation, asset, career and storage checks.
@@ -73,4 +117,4 @@ node scripts/sync-lsl-roster.mjs
 
 Roster synchronization expects the sibling `LSL Game` folder with its season JSON files and logos. The committed output is sufficient to build the website independently.
 
-Accounts, cloud saves, online multiplayer and pit stops remain future phases.
+Online multiplayer and pit stops remain future phases.
