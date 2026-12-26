@@ -17,7 +17,7 @@ export function mountDrive(section, options) {
     <div class="drive-hud">
       <div class="drive-top">
         <div class="track-ident"><i class="track-bar"></i><div><small>SPEEDY LANTERN / RACE SESSION</small><strong data-track-name>${track.name}</strong></div></div>
-        <div class="drive-tools"><button data-drive="camera">Camera</button><button data-drive="pause">Ⅱ &nbsp; Pause</button></div>
+        <div class="drive-tools"><button data-drive="camera">Camera · C</button><button data-drive="pause">Ⅱ &nbsp; Pause</button></div>
       </div>
       <div class="race-status" data-race-status><strong data-position>6 / 6</strong><span data-lap>LAP 1 / 3</span><small data-time>0:00.0</small></div>
       <div class="race-order" data-race-order aria-label="Race standings"></div>
@@ -96,7 +96,7 @@ export function mountDrive(section, options) {
     section.querySelector('[data-race-status]').hidden = mode !== 'race';
     section.classList.toggle('force-controls', prefs.onScreen === 'always');
     const keys = prefs.layout === 'wasd' ? 'W / S / A / D' : '↑ / ↓ / ← / →';
-    guide.textContent = `${keys} accelerate, brake and steer. Shift boosts. Space slides. R resets. Esc pauses.` +
+    guide.textContent = `${keys} accelerate, brake and steer. C changes camera. Shift boosts. Space slides. R resets. Esc pauses.` +
       (prefs.gearbox === 'manual' ? ' Q / E shift down and up. Shift down to reverse.' : ' Hold brake at a stop to reverse.');
     section.querySelector('.touch-shift').hidden = prefs.gearbox !== 'manual';
   }
@@ -120,7 +120,9 @@ export function mountDrive(section, options) {
   const drive = createDrive(canvas, section, {
     car: options.car, paint: options.paint, preferences: prefs, sound: options.sound, trackId: track.id,
     quality: options.quality, tier: options.tier, seed: options.seed, exclude: options.exclude,
-    onPause: () => pause(), onTelemetry: telemetry => {
+    onPause: () => pause(), onCamera: camera => {
+      section.querySelector('[data-drive=camera]').textContent = `${camera} · C`;
+    }, onTelemetry: telemetry => {
       updateLesson(telemetry);
       const [x, y] = map.point(telemetry.progress);
       const dot = section.querySelector('[data-map-car]');
@@ -202,7 +204,7 @@ export function mountDrive(section, options) {
   section.querySelectorAll('[data-drive]').forEach(button => button.onclick = () => {
     switch (button.dataset.drive) {
       case 'pause': pause(); break;
-      case 'camera': button.textContent = drive.cycleCamera(); if (!paused) canvas.focus(); break;
+      case 'camera': drive.cycleCamera(); if (!paused) canvas.focus(); break;
       case 'resume': start(); break;
       case 'reset': drive.reset(); finished = false; if (!paused) canvas.focus(); break;
       case 'lesson': lesson = 0; tip.hidden = true; start(); break;

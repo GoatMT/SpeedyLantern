@@ -67,13 +67,20 @@ export function createRace({ tier = 'Bronze', seed = 1, exclude = '', trackId = 
     selected.push(player); clubs.add(player.club);
     if (selected.length === 5) break;
   }
+  const laneGrid = [-4.5,-2.25,0,2.25,4.5];
+  for (let i = laneGrid.length-1; i > 0; i--) {
+    const j = Math.floor(random()*(i+1));
+    [laneGrid[i],laneGrid[j]] = [laneGrid[j],laneGrid[i]];
+  }
   return { trackId: track.id, lapLength: route.lapLength, laps: route.laps,
     countdown: 3, elapsed: 0, finished: false, playerDistance: 0,
     lastDistance: route.startDistance,
     rivals: selected.map((player, i) => ({ ...player, trackId: track.id,
       distance: (i+1)*8, speed: 0, finishTime: null,
-      lane: i%2 ? -3 : 3, baseLane: i%2 ? -3 : 3,
-      pace: (0.74+(player.rating-45)*0.0055)*track.pace })) };
+      lane: laneGrid[i], baseLane: laneGrid[i], preferredLane: laneGrid[i],
+      passSide: random() < 0.5 ? -1 : 1, aggression: 0.3+random()*0.7,
+      consistency: 0.25+random()*0.7,
+      pace: (0.74+(player.rating-45)*0.0055)*(0.97+random()*0.06)*track.pace })) };
 }
 
 export function tickRace(race, vehicle, dt) {
@@ -99,14 +106,49 @@ export function tickRace(race, vehicle, dt) {
     rival.distance += rival.speed*dt;
     if (rival.distance >= route.lapLength*route.laps) {
       rival.distance = route.lapLength*route.laps; rival.finishTime = race.elapsed;
-      continue;
     }
-    const pose = rivalPose(rival), dx = vehicle.x-pose.x, dz = vehicle.z-pose.z;
-    const lateral = -Math.sin(pose.heading)*dx+Math.cos(pose.heading)*dz;
-    const ahead = Math.cos(pose.heading)*dx+Math.sin(pose.heading)*dz;
-    const lane = Math.abs(ahead) < 11 && Math.abs(lateral) < 3.5
-      ? (rival.baseLane > 0 ? -3 : 3) : rival.baseLane;
-    rival.lane += Math.max(-2*dt, Math.min(2*dt, lane-rival.lane));
+  }
+  const lanes = [-4.5,-2.25,0,2.25,4.5];
+  const playerCenter = sampleDistance(route.startDistance+race.playerDistance, 0, route.id);
+  const playerDx = vehicle.x-playerCenter.x, playerDz = vehicle.z-playerCenter.z;
+  const playerLane = -Math.sin(playerCenter.heading)*playerDx+Math.cos(playerCenter.heading)*playerDz;
+  for (const rival of race.rivals) {
+    if (rival.finishTime !== null) continue;
+    let threatGap = Infinity, threatLane = 0;
+    for (const other of race.rivals) {
+      if (other === rival || other.finishTime !== null) continue;
+      const gap = other.distance-rival.distance;
+      if (gap > 0.5 && gap < threatGap && Math.abs(other.lane-rival.lane) < 3.1) {
+        threatGap = gap; threatLane = other.lane;
+      }
+    }
+    const playerGap = race.playerDistance-rival.distance;
+    if (playerGap > 0.5 && playerGap < threatGap && Math.abs(playerLane-rival.lane) < 3.1) {
+      threatGap = playerGap; threatLane = playerLane;
+    }
+    const passing = threatGap < 13+rival.aggression*10;
+    const upcomingA = sampleDistance(route.startDistance+rival.distance+8, 0, route.id);
+    const upcomingB = sampleDistance(route.startDistance+rival.distance+25, 0, route.id);
+    const turn = Math.atan2(Math.sin(upcomingB.heading-upcomingA.heading), Math.cos(upcomingB.heading-upcomingA.heading));
+    let targetLane = rival.preferredLane + Math.sign(turn)*0.55;
+    if (passing) {
+      let bestScore = Infinity;
+      for (const lane of lanes) {
+        let score = Math.abs(lane-rival.preferredLane)*0.32;
+        const side = Math.sign(lane-rival.lane);
+        if (side && side !== rival.passSide) score += 0.7;
+        for (const other of race.rivals) {
+          if (other === rival || other.finishTime !== null) continue;
+          const gap = other.distance-rival.distance;
+          if (Math.abs(gap) < 14 && Math.abs(other.lane-lane) < 2.2) score += 8+(14-Math.abs(gap))*0.35;
+        }
+        if (Math.abs(playerGap) < 14 && Math.abs(playerLane-lane) < 2.2) score += 10;
+        if (lane === threatLane) score += 6;
+        if (score < bestScore) { bestScore = score; targetLane = lane; }
+      }
+    }
+    const laneRate = passing ? 4.4 : 1.1+rival.consistency*1.3;
+    rival.lane += Math.max(-laneRate*dt, Math.min(laneRate*dt, targetLane-rival.lane));
   }
   if (race.playerDistance >= route.lapLength*route.laps) race.finished = true;
 }

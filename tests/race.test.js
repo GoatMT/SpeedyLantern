@@ -13,8 +13,22 @@ test('each tier has five distinct LSL drivers from distinct clubs', () => {
     assert.equal(new Set(race.rivals.map(r => r.id)).size, 5);
     assert.equal(new Set(race.rivals.map(r => r.club)).size, 5);
     assert.ok(race.rivals.every(r => r.tier === tier));
+    assert.equal(new Set(race.rivals.map(r => r.preferredLane)).size, 5, 'drivers should begin on distinct lines');
+    assert.equal(new Set(race.rivals.map(r => r.pace)).size, 5, 'drivers should have distinct pace');
+    assert.ok(race.rivals.every(r => r.aggression >= 0.3 && r.aggression <= 1));
     assert.equal(raceStandings(race).at(-1).player, true);
   }
+});
+test('a rival moves off line to pass a slower car ahead', () => {
+  const race = createRace({ seed: 42 });
+  race.countdown = 0;
+  const [attacker, blocker, ...rest] = race.rivals;
+  attacker.distance = 20; attacker.lane = 0; attacker.preferredLane = -4.5; attacker.passSide = -1;
+  blocker.distance = 27; blocker.lane = 0;
+  rest.forEach((rival, index) => { rival.distance = 300+index*50; rival.lane = index ? 4.5 : -4.5; });
+  const player = createVehicle();
+  for (let i = 0; i < 120; i++) tickRace(race, player, 1/120);
+  assert.ok(attacker.lane < -3.4, 'attacker should move into the clear passing lane');
 });
 test('circuit sampling and lap tracking wrap correctly', () => {
   for (const i of [0, 20, 80, 120, CIRCUIT.length-1]) {

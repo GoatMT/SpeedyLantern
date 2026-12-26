@@ -92,20 +92,27 @@ export function createDrive(canvas, hud, options) {
   let hudTime = 0;
   const keys = new Set(), taps = new Map(), touch = new Set(), touchTaps = new Map(), clock = new FixedClock(FIXED_STEP);
   const sound = createEngineSound();
+  const cameraName = () => ['Chase', 'Close', 'Cockpit'][cameraMode];
+  function cycleCamera() {
+    cameraMode = (cameraMode + 1) % 3;
+    options.onCamera?.(cameraName());
+    return cameraName();
+  }
   const onKey = event => {
     if (event.target instanceof HTMLElement && /INPUT|SELECT|TEXTAREA|BUTTON/.test(event.target.tagName)) return;
     const fallback = { w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD', q: 'KeyQ', e: 'KeyE',
-      r: 'KeyR', ' ': 'Space', Shift: 'ShiftLeft', Escape: 'Escape',
+      r: 'KeyR', c: 'KeyC', ' ': 'Space', Shift: 'ShiftLeft', Escape: 'Escape',
       ArrowUp: 'ArrowUp', ArrowDown: 'ArrowDown', ArrowLeft: 'ArrowLeft', ArrowRight: 'ArrowRight' };
     const code = (event.code && event.code !== 'Unidentified' ? event.code : null) ||
       fallback[event.key] || fallback[String(event.key).toLowerCase()];
-    const allowed = ['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyQ','KeyE','KeyR','Escape'];
+    const allowed = ['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyQ','KeyE','KeyR','KeyC','Escape'];
     if (!allowed.includes(code)) return;
     event.preventDefault();
     if (event.type === 'keydown') {
       if (!event.repeat) {
         if (code === 'Escape') { if (!paused) options.onPause(); return; }
         if (paused) return;
+        if (code === 'KeyC') { cycleCamera(); return; }
         if (code === 'KeyQ') gearShift = -1;
         if (code === 'KeyE') gearShift = 1;
         if (code === 'KeyR') reset();
@@ -287,7 +294,7 @@ export function createDrive(canvas, hud, options) {
       applyWeather(); reset();
       return getTrack(next);
     },
-    cycleCamera() { cameraMode = (cameraMode+1)%3; return ['Chase', 'Close', 'Cockpit'][cameraMode]; },
+    cycleCamera,
     setMode(value) { mode = value === 'free' ? 'free' : 'race'; reset(); },
     setPaused(value) {
       paused = value; keys.clear(); taps.clear(); touch.clear(); touchTaps.clear(); clock.reset();
