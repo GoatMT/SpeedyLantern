@@ -273,6 +273,34 @@ export function createCircuitEnvironment(scene, trackId = DEFAULT_TRACK) {
     box('pit garage door', x, 1.4, pit.z+4.58, 3.9, 2.45, 0.14, dark);
   for (let row = 0; row < 5; row++)
     box('grandstand seating', 54, 0.45+row*0.48, -35-row*1.15, 24, 0.5, 1.2, row%2 ? accent : concrete);
+  // A compact crowd gives the main stand scale and motion cues at race speed.
+  const fanColors = [[0.82,0.22,0.12],[0.10,0.37,0.62],[0.92,0.72,0.20],[0.82,0.84,0.86],[0.20,0.47,0.30]]
+    .map((color, i) => material('supporter shirt '+i, color));
+  const fanBodies = fanColors.map((mat, i) => {
+    const body = MeshBuilder.CreateBox('supporter body source '+i, { width: 0.42, height: 0.68, depth: 0.28 }, scene);
+    body.material = mat; body.isVisible = false; return body;
+  });
+  const fanHead = MeshBuilder.CreateSphere('supporter head source', { diameter: 0.34, segments: 6 }, scene);
+  fanHead.material = material('supporter skin', [0.72,0.53,0.39]); fanHead.isVisible = false;
+  const standAudience = [];
+  for (let row = 0; row < 5; row++) for (let col = 0; col < 17; col++) {
+    const x = 43 + col*1.35, z = -36-row*1.15, y = 0.82+row*0.48;
+    const body = fanBodies[Math.floor(random()*fanBodies.length)].createInstance('supporter');
+    body.position.set(x,y,z);
+    body.scaling.set(0.9+random()*0.2,0.85+random()*0.25,1); body.freezeWorldMatrix();
+    const head = fanHead.createInstance('supporter head');
+    head.position.set(x,y+0.48,z); head.freezeWorldMatrix();
+    standAudience.push(body, head);
+  }
+  // A visible sun disc and soft halo sit beyond the circuit horizon.
+  const sunMat = material('warm sun disc', [1,0.82,0.48], 0);
+  sunMat.disableLighting = true; sunMat.emissiveColor = new Color3(1,0.72,0.36);
+  const sunDisc = MeshBuilder.CreateSphere('low evening sun', { diameter: 18, segments: 12 }, scene);
+  sunDisc.position.set(-30,82,-235); sunDisc.material = sunMat; sunDisc.freezeWorldMatrix();
+  const haloMat = material('sun halo', [1,0.65,0.32], 0); haloMat.disableLighting = true;
+  haloMat.emissiveColor = new Color3(0.34,0.18,0.08); haloMat.alpha = 0.17;
+  const sunHalo = MeshBuilder.CreateSphere('sun glow', { diameter: 34, segments: 12 }, scene);
+  sunHalo.position.copyFrom(sunDisc.position); sunHalo.material = haloMat; sunHalo.freezeWorldMatrix();
   // Start line and grid boxes follow the straight.
   const square = MeshBuilder.CreateBox('start line source', { width: 0.65, height: 0.012, depth: 0.65 }, scene);
   square.material = white; square.isVisible = false;
