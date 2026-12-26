@@ -16,6 +16,7 @@ import { applyPaint } from './paint.js';
 import { nearestCircuit } from './physics/circuit.js';
 import { createRace, tickRace, raceStandings, rivalPose, collideRivals } from './physics/race.js';
 import { DEFAULT_TRACK, getTrack } from './tracks.js';
+import { activeGamepad, readGamepad } from './gamepad.js';
 
 export function normalizeDriveSettings(value = {}) {
   return {
@@ -136,12 +137,15 @@ export function createDrive(canvas, hud, options) {
     const a = prefs.layout === 'arrows' ? ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'] : ['KeyW','KeyS','KeyA','KeyD'];
     const held = key => keys.has(key) || taps.has(key);
     const touched = key => touch.has(key) || touchTaps.has(key);
+    const pad = activeGamepad();
+    const analog = readGamepad(pad);
+    const digitalSteer = +(held(a[2]) || touched('left')) - +(held(a[3]) || touched('right'));
     const input = {
-      throttle: +(held(a[0]) || touched('gas')),
-      brake: +(held(a[1]) || touched('brake')),
-      steer: +(held(a[2]) || touched('left')) - +(held(a[3]) || touched('right')),
-      boost: held('ShiftLeft') || held('ShiftRight') || touched('boost'),
-      handbrake: held('Space') || touched('handbrake'),
+      throttle: Math.max(+(held(a[0]) || touched('gas')), analog?.throttle || 0),
+      brake: Math.max(+(held(a[1]) || touched('brake')), analog?.brake || 0),
+      steer: analog?.steer || digitalSteer,
+      boost: held('ShiftLeft') || held('ShiftRight') || touched('boost') || !!analog?.boost,
+      handbrake: held('Space') || touched('handbrake') || !!analog?.handbrake,
       manual: prefs.gearbox === 'manual', shift: gearShift
     };
     for (const [key, steps] of taps) {

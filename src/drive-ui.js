@@ -96,7 +96,7 @@ export function mountDrive(section, options) {
     section.querySelector('[data-race-status]').hidden = mode !== 'race';
     section.classList.toggle('force-controls', prefs.onScreen === 'always');
     const keys = prefs.layout === 'wasd' ? 'W / S / A / D' : '↑ / ↓ / ← / →';
-    guide.textContent = `${keys} accelerate, brake and steer. C changes camera. Shift boosts. Space slides. R resets. Esc pauses.` +
+    guide.textContent = `${keys} accelerate, brake and steer. Controller: left stick, RT gas, LT brake, RB boost, A slide. C camera, Shift boost, Space slide, R reset, Esc pause.` +
       (prefs.gearbox === 'manual' ? ' Q / E shift down and up. Shift down to reverse.' : ' Hold brake at a stop to reverse.');
     section.querySelector('.touch-shift').hidden = prefs.gearbox !== 'manual';
   }
