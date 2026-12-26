@@ -34,8 +34,10 @@ export function stepVehicle(v, input = {}, dt = FIXED_STEP, weather = 'dry') {
   const s = v.spec, surface = surfaceAt(v.x, v.z, weather, v.trackId);
   const throttle = clamp(input.throttle || 0, 0, 1);
   const brake = clamp(input.brake || 0, 0, 1);
-  const steerTarget = clamp(input.steer || 0, -1, 1) * s.steer / (1 + Math.abs(v.forward) * 0.018);
-  v.steer = approach(v.steer, steerTarget, 10, dt);
+  // Keep steering responsive through medium and high speeds while still
+  // reducing lock enough to prevent sudden spins on the straights.
+  const steerTarget = clamp(input.steer || 0, -1, 1) * s.steer / (1 + Math.abs(v.forward) * 0.014);
+  v.steer = approach(v.steer, steerTarget, 14, dt);
   const speed = Math.abs(v.forward);
   if (v.boost <= 0) v.boostLocked = true;
   if (v.boost >= 10) v.boostLocked = false;

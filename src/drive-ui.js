@@ -49,9 +49,13 @@ export function mountDrive(section, options) {
       </div>
       <div class="lesson-tip" hidden><span data-lesson></span><button data-drive="skip-lesson">Hide</button></div>
       <div class="touch-drive" aria-label="Touch driving controls">
-        <div><button data-touch="left">◀</button><button data-touch="right">▶</button></div>
-        <div><button data-touch="handbrake">Slide</button><button data-touch="boost">Boost</button>
-        <button data-touch="brake">Brake</button><button data-touch="gas">Gas</button></div>
+        <div class="touch-steering" aria-label="Steering">
+          <button data-touch="left" aria-label="Steer left">◀</button><button data-touch="right" aria-label="Steer right">▶</button>
+        </div>
+        <div class="touch-pedals" aria-label="Pedals and assist">
+          <button data-touch="handbrake" aria-label="Handbrake">SLIDE</button><button data-touch="boost" aria-label="Boost">BOOST</button>
+          <button data-touch="brake" aria-label="Brake">BRAKE</button><button data-touch="gas" aria-label="Accelerate">GAS</button>
+        </div>
       </div>
       <div class="touch-shift" hidden><button data-drive="down">− Gear</button><button data-drive="up">+ Gear</button></div>
     </div>

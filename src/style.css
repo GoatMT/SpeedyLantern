@@ -153,14 +153,20 @@ dialog h2 { margin: 12px 0; }
 .drive-actions button:disabled { opacity: .5; cursor: wait; }
 .touch-drive, .touch-shift { display: none; }
 .force-controls .touch-drive { position: absolute; bottom: 12px; left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: end; }
-.force-controls .touch-drive div, .force-controls .touch-shift { display: flex; gap: 6px; }
-.force-controls .touch-drive button, .force-controls .touch-shift button { pointer-events: auto; min-width: 44px; min-height: 48px; padding: 7px; font-weight: 700; touch-action: none; }
+.force-controls .touch-drive div, .force-controls .touch-shift { display: flex; gap: 8px; }
+.force-controls .touch-drive button, .force-controls .touch-shift button { pointer-events: auto; min-width: 58px; min-height: 58px; padding: 9px; font-weight: 800; touch-action: none; user-select: none; -webkit-user-select: none; }
+.force-controls .touch-steering button { min-width: 76px; min-height: 66px; font-size: 23px; }
+.force-controls .touch-pedals button[data-touch=gas] { min-width: 76px; min-height: 72px; font-size: 13px; }
+.force-controls .touch-drive button[data-touch=boost], .force-controls .touch-drive button[data-touch=handbrake] { min-width: 58px; min-height: 48px; font-size: 9px; }
 .force-controls .touch-shift:not([hidden]) { position: absolute; right: 12px; bottom: 70px; }
 .force-controls .drive-instruments { bottom: 76px; left: 12px; }
 @media (pointer: coarse) {
   .touch-drive { position: absolute; bottom: max(12px, env(safe-area-inset-bottom)); left: 12px; right: 12px; display: flex; justify-content: space-between; align-items: end; }
-  .touch-drive div, .touch-shift { display: flex; gap: 6px; }
-  .touch-drive button, .touch-shift button { pointer-events: auto; min-width: 44px; min-height: 48px; padding: 7px; font-weight: 700; touch-action: none; }
+  .touch-drive div, .touch-shift { display: flex; gap: 8px; }
+  .touch-drive button, .touch-shift button { pointer-events: auto; min-width: 58px; min-height: 58px; padding: 9px; font-weight: 800; touch-action: none; user-select: none; -webkit-user-select: none; }
+  .touch-steering button { min-width: 76px; min-height: 66px; font-size: 23px; }
+  .touch-pedals button[data-touch=gas] { min-width: 76px; min-height: 72px; font-size: 13px; }
+  .touch-drive button[data-touch=boost], .touch-drive button[data-touch=handbrake] { min-width: 58px; min-height: 48px; font-size: 9px; }
   .touch-shift { position: absolute; right: 12px; bottom: 70px; }
   .drive-instruments { bottom: 76px; left: 12px; gap: 9px; padding: 8px 10px; }
 }
