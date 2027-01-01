@@ -1,6 +1,5 @@
 import { resolveBarrier } from './vehicle.js';
-import { nearestCircuit } from './circuit.js';
-import { DEFAULT_TRACK, getTrack } from '../tracks.js';
+import { nearestCircuit, BARRIER_DISTANCE } from './circuit.js';
 
 export const PRACTICE_BOUNDS = Object.freeze({ x: 215, z: 150 });
 export const OBSTACLES = Object.freeze([
@@ -8,12 +7,12 @@ export const OBSTACLES = Object.freeze([
   { x: 115, z: 0, radius: 3 }, { x: 115, z: 12, radius: 3 }, { x: 115, z: -12, radius: 3 }
 ]);
 
-export function collidePractice(vehicle, trackId = vehicle.trackId || DEFAULT_TRACK) {
-  const track = getTrack(trackId), r = 1.15, { x, z } = track.bounds;
-  const p = nearestCircuit(vehicle.x, vehicle.z, track.id);
-  if (p.distance > track.barrierDistance-r) {
+export function collidePractice(vehicle) {
+  const r = 1.15, { x, z } = PRACTICE_BOUNDS;
+  const p = nearestCircuit(vehicle.x, vehicle.z, vehicle.trackId);
+  if (p.distance > BARRIER_DISTANCE-r) {
     const dx = p.x-vehicle.x, dz = p.z-vehicle.z;
-    resolveBarrier(vehicle, dx/p.distance, dz/p.distance, p.distance-(track.barrierDistance-r));
+    resolveBarrier(vehicle, dx/p.distance, dz/p.distance, p.distance-(BARRIER_DISTANCE-r));
   }
   if (vehicle.x > x-r) resolveBarrier(vehicle, -1, 0, vehicle.x-(x-r));
   if (vehicle.x < -x+r) resolveBarrier(vehicle, 1, 0, (-x+r)-vehicle.x);

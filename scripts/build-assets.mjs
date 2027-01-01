@@ -1,85 +1,133 @@
-import { spawnSync } from 'node:child_process';
-import { existsSync, mkdirSync, mkdtempSync, rmSync, statSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { tmpdir } from 'node:os';
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { access, mkdir, mkdtemp, readdir, rm, stat } from 'node:fs/promises';
+import os from 'node:os';
+import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const assets = ['SL-01','SL-02','SL-03'];
-const lods = [
-  { name: 'lod0', ratio: null, error: null },
-  { name: 'lod1', ratio: 0.72, error: 0.002 },
-  { name: 'lod2', ratio: 0.46, error: 0.006 },
-  { name: 'lod3', ratio: 0.25, error: 0.015 }
-];
-const ktx2 = process.argv.includes('--ktx2');
-const cli = resolve(root, 'node_modules/@gltf-transform/cli/bin/cli.js');
-const outputDir = resolve(root, 'public/models/optimized');
-const collisionDir = resolve(root, 'public/models/collision');
-const blenderDefault = 'C:\\Program Files\\Blender Foundation\\Blender 5.3\\blender.exe';
-const blender = process.env.BLENDER_BIN || (existsSync(blenderDefault) ? blenderDefault : 'blender');
+const execFileAsync = promisify(execFile);
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
+const carIds = ['SL-01', 'SL-02', 'SL-03'];
+const ratios = [1, 0.72, 0.48, 0.30];
+const useKtx2 = process.argv.includes('--ktx2');
+const blenderDefault = process.platform === 'win32'
+  ? 'C:\\Program Files\\Blender Foundation\\Blender 5.3\\blender.exe'
+  : 'blender';
+const blender = process.env.BLENDER_PATH || blenderDefault;
+const cli = path.join(root, 'node_modules', '@gltf-transform', 'cli', 'bin', 'cli.js');
+const temp = await mkdtemp(path.join(os.tmpdir(), 'speedy-lantern-assets-'));
 
-if (!existsSync(cli)) throw new Error('Missing glTF Transform CLI. Run npm install first.');
-if (ktx2) {
-  const probe = spawnSync('ktx', ['--version'], { encoding: 'utf8', windowsHide: true });
-  if (probe.error || probe.status !== 0) {
-    throw new Error('KTX2 texture encoding requires KTX-Software 4.4+ and its `ktx` command on PATH.');
+async function run(command, args, label) {
+  try {
+    await execFileAsync(command, args, { cwd: root, windowsHide: true, maxBuffer: 12 * 1024 * 1024 });
+  } catch (error) {
+    const details = [error.stdout, error.stderr].filter(Boolean).join('\n').trim();
+    throw new Error(`${label} failed${details ? `:\n${details.slice(-5000)}` : ` (${error.message})`}`);
   }
 }
 
-function run(command, args) {
-  const result = spawnSync(command, args, { cwd: root, stdio: 'inherit', windowsHide: true });
-  if (result.error) throw result.error;
-  if (result.status !== 0) throw new Error(`${command} exited with status ${result.status}`);
+async function transform(command, input, output, args = []) {
+  await run(process.execPath, [cli, command, input, output, ...args], `gltf-transform ${command}`);
 }
 
-function validate(model) {
-  const result = spawnSync(process.execPath, [cli, 'validate', model], {
-    cwd: root, encoding: 'utf8', windowsHide: true
-  });
-  if (result.error) throw result.error;
-  if (result.status !== 0 || !result.stdout.includes('No errors found.')) {
-    throw new Error(`glTF validation failed for ${model}.\n${(result.stdout || '') + (result.stderr || '')}`);
-  }
-  console.log(`Validated ${model.split(/[\\/]/).at(-1)}.`);
+async function validate(input) {
+  await run(process.execPath, [cli, 'validate', input, '--limit', '20'], `glTF validation for ${path.basename(input)}`);
 }
 
-function transform(args) {
-  run(process.execPath, [cli, ...args]);
+async function fileSize(file) {
+  return (await stat(file)).size;
 }
 
-mkdirSync(outputDir, { recursive: true });
-mkdirSync(collisionDir, { recursive: true });
-const temp = mkdtempSync(join(tmpdir(), 'speedy-lantern-assets-'));
-try {
-  for (const id of assets) {
-    const blend = resolve(root, `blender/cars/${id}.blend`);
-    if (!existsSync(blend)) throw new Error(`Missing Blender source for ${id}.`);
-    const source = join(temp, `${id}.source.glb`);
-    run(blender, ['--background', blend, '--python-exit-code', '1', '--python',
-      resolve(root, 'blender/export-render.py'), '--', source]);
-    const collision = resolve(collisionDir, `${id}.collision.glb`);
-    run(blender, ['--background', blend, '--python-exit-code', '1', '--python',
-      resolve(root, 'blender/export-collision.py'), '--', collision]);
-    for (const lod of lods) {
-      const raw = join(temp, `${id}.${lod.name}.raw.glb`);
-      const output = resolve(outputDir, `${id}.${lod.name}.glb`);
-      if (lod.ratio === null) {
-        transform(['copy', source, raw]);
-      } else {
-        transform(['simplify', source, raw, '--ratio', String(lod.ratio), '--error', String(lod.error)]);
-      }
-      transform(['optimize', raw, output,
-        '--compress', 'meshopt', '--texture-compress', ktx2 ? 'ktx2' : 'false',
-        '--simplify', 'false', '--flatten', 'false', '--join', 'false',
-        '--instance', 'false', '--palette', 'false']);
-      validate(output);
-      console.log(`${id} ${lod.name}: ${(statSync(output).size/1024).toFixed(1)} KB`);
+async function blendSources(directory, parent = '') {
+  let entries;
+  try { entries = await readdir(directory, { withFileTypes: true }); }
+  catch (error) { if (error.code === 'ENOENT') return []; throw error; }
+  const sources = [];
+  for (const entry of entries.sort((a, b) => a.name.localeCompare(b.name))) {
+    const file = path.join(directory, entry.name);
+    const relative = path.join(parent, entry.name);
+    if (entry.isDirectory()) sources.push(...await blendSources(file, relative));
+    else if (entry.isFile() && entry.name.toLowerCase().endsWith('.blend')) {
+      sources.push({ file, id: path.basename(entry.name, path.extname(entry.name)), subdir: path.dirname(relative) === '.' ? '' : path.dirname(relative) });
     }
-    validate(collision);
   }
-} finally {
-  rmSync(temp, { recursive: true, force: true });
+  return sources;
 }
 
-console.log(`Asset pipeline complete. LODs: ${outputDir}; collision proxies: ${collisionDir}`);
+try {
+  await access(cli);
+  if (process.env.BLENDER_PATH) await access(blender);
+  else if (process.platform === 'win32') await access(blender);
+
+  if (useKtx2) {
+    try {
+      await execFileAsync(process.platform === 'win32' ? 'where.exe' : 'which', ['ktx'], { windowsHide: true });
+    } catch {
+      throw new Error('KTX2 output needs KTX-Software 4.4 or later (`ktx` on PATH). Install that tool, then rerun npm run assets:build:ktx2.');
+    }
+  }
+
+  const renderScript = path.join(root, 'blender', 'export-render.py');
+  const collisionScript = path.join(root, 'blender', 'export-collision.py');
+  const outputRoot = path.join(root, 'public', 'models');
+  const renderDir = path.join(outputRoot, 'optimized');
+  const collisionDir = path.join(outputRoot, 'collision');
+  await Promise.all([mkdir(renderDir, { recursive: true }), mkdir(collisionDir, { recursive: true })]);
+  const sources = carIds.map(id => ({
+    file: path.join(root, 'blender', 'cars', `${id}.blend`), id, subdir: '', category: 'car'
+  }));
+  const extras = await blendSources(path.join(root, 'blender', 'assets'));
+  sources.push(...extras.map(item => ({ ...item, category: 'scanned asset' })));
+  const names = sources.map(item => `${item.subdir}/${item.id}`.toLowerCase());
+  if (new Set(names).size !== names.length) throw new Error('Asset names must be unique within each Blender asset folder.');
+  const report = [];
+
+  for (const item of sources) {
+    const { id, file: source, subdir } = item;
+    const raw = path.join(temp, `${report.length}-${id}.glb`);
+    await access(source);
+    await run(blender, ['--background', source, '--python', renderScript, '--', raw], `Blender render export for ${id}`);
+
+    const assetRenderDir = path.join(renderDir, subdir);
+    const assetCollisionDir = path.join(collisionDir, subdir);
+    await Promise.all([mkdir(assetRenderDir, { recursive: true }), mkdir(assetCollisionDir, { recursive: true })]);
+    const collision = path.join(assetCollisionDir, `${id}.collision.glb`);
+    await run(blender, ['--background', source, '--python', collisionScript, '--', collision], `Blender collision export for ${id}`);
+
+    const sizes = [];
+    for (let index = 0; index < ratios.length; index++) {
+      const lod = path.join(temp, `${id}.lod${index}.glb`);
+      let input = raw;
+      if (index > 0) {
+        await transform('simplify', raw, lod, [
+          '--ratio', String(ratios[index]),
+          '--error', '0.025',
+          '--lock-border', 'false',
+        ]);
+        input = lod;
+      }
+      const optimized = path.join(assetRenderDir, `${id}.lod${index}.glb`);
+      await transform('optimize', input, optimized, [
+        '--compress', 'meshopt',
+        '--flatten', 'false',
+        '--instance', 'false',
+        '--join', 'false',
+        '--palette', 'false',
+        '--simplify', 'false',
+        '--texture-compress', useKtx2 ? 'ktx2' : 'false',
+      ]);
+      await validate(optimized);
+      if (index === 0) await validate(collision);
+      sizes.push(await fileSize(optimized));
+    }
+    report.push({ id, category: item.category, subdir, lods: sizes, collision: await fileSize(collision), source: await fileSize(raw) });
+  }
+
+  const reportLines = report.map(({ id, lods, collision, source }) => {
+    const mib = (n) => `${(n / 1024).toFixed(1)} KiB`;
+    return `${id}: source ${mib(source)}; LOD0–3 ${lods.map(mib).join(' / ')}; collision ${mib(collision)}`;
+  });
+  console.log(`Built ${sources.length} Blender render models with four Meshopt-compressed LODs each and separate collision proxies.\n${reportLines.join('\n')}`);
+} finally {
+  await rm(temp, { recursive: true, force: true });
+}

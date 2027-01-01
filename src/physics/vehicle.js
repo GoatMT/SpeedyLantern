@@ -1,8 +1,7 @@
-import { nearestCircuit } from './circuit.js';
-import { DEFAULT_TRACK, getTrack } from '../tracks.js';
+import { nearestCircuit, ROAD_HALF_WIDTH } from './circuit.js';
+import { DEFAULT_TRACK_ID, getTrack } from '../tracks.js';
 // SI units. Heading increases from world +X toward +Z.
-export const FIXED_HZ = 240;
-export const FIXED_STEP = 1 / FIXED_HZ;
+export const FIXED_STEP = 1 / 120;
 export const VEHICLES = Object.freeze({
   'SL-03': Object.freeze({ mass: 1320, wheelbase: 2.99, frontShare: 0.48, inertia: 2350,
     power: 430000, brake: 24500, grip: 1.31, aero: 1.12, drag: 0.68, maxSpeed: 78, steer: 0.50 }),
@@ -15,18 +14,18 @@ const clamp = (x, lo, hi) => Math.max(lo, Math.min(hi, x));
 const approach = (x, target, rate, dt) => x + (target - x) * (1 - Math.exp(-rate * dt));
 const G = 9.81;
 
-export function createVehicle(id = 'SL-01', trackId = DEFAULT_TRACK) {
+export function createVehicle(id = 'SL-01', trackId = DEFAULT_TRACK_ID) {
   const spec = VEHICLES[id];
   if (!spec) throw new Error('Unknown vehicle');
-  const track = getTrack(trackId);
-  return { id, trackId: track.id, spec, x: track.start.x, z: track.start.z,
-    heading: track.start.heading, forward: 0, lateral: 0, yawRate: 0,
-    steer: 0, gear: 1, rpm: 900, boost: 100, damage: 0, tireTemp: 70, tireWear: 100,
+  const track = getTrack(trackId), circuit = nearestCircuit(track.start.x, track.start.z, track.id);
+  const tangent = Math.atan2(-circuit.nx, circuit.nz);
+  return { id, spec, trackId: track.id, x: track.start.x, z: track.start.z, heading: tangent, forward: 0, lateral: 0, yawRate: 0,
+    steer: 0, gear: 1, rpm: 900, boost: 100, damage: 0, tireTemp: 70,
     acceleration: 0, slipping: false, impact: 0, boostLocked: false };
 }
 
-export function surfaceAt(x, z, weather = 'dry', trackId = DEFAULT_TRACK) {
-  const paved = nearestCircuit(x, z, trackId).distance <= getTrack(trackId).roadHalfWidth + 1.25;
+export function surfaceAt(x, z, weather = 'dry', trackId = DEFAULT_TRACK_ID) {
+  const paved = nearestCircuit(x, z, trackId).distance <= ROAD_HALF_WIDTH + 1.25;
   return { paved, grip: paved ? (weather === 'wet' ? 0.72 : 1) : 0.46,
     rolling: paved ? 0.015 : 0.075 };
 }
@@ -35,10 +34,8 @@ export function stepVehicle(v, input = {}, dt = FIXED_STEP, weather = 'dry') {
   const s = v.spec, surface = surfaceAt(v.x, v.z, weather, v.trackId);
   const throttle = clamp(input.throttle || 0, 0, 1);
   const brake = clamp(input.brake || 0, 0, 1);
-  // Keep steering responsive through medium and high speeds while still
-  // reducing lock enough to prevent sudden spins on the straights.
-  const steerTarget = clamp(input.steer || 0, -1, 1) * s.steer / (1 + Math.abs(v.forward) * 0.014);
-  v.steer = approach(v.steer, steerTarget, 14, dt);
+  const steerTarget = clamp(input.steer || 0, -1, 1) * s.steer / (1 + Math.abs(v.forward) * 0.018);
+  v.steer = approach(v.steer, steerTarget, 10, dt);
   const speed = Math.abs(v.forward);
   if (v.boost <= 0) v.boostLocked = true;
   if (v.boost >= 10) v.boostLocked = false;
@@ -70,8 +67,7 @@ export function stepVehicle(v, input = {}, dt = FIXED_STEP, weather = 'dry') {
   const frontLoad = (s.mass * G + downforce) * s.frontShare - transfer;
   const rearLoad = (s.mass * G + downforce) * (1 - s.frontShare) + transfer;
   const tempGrip = clamp(1 - Math.abs(v.tireTemp - 88) * 0.0025, 0.78, 1);
-  const wearGrip = 0.64 + clamp(v.tireWear, 0, 100) * 0.0036;
-  const mu = s.grip * surface.grip * tempGrip * wearGrip * (1 - v.damage * 0.002);
+  const mu = s.grip * surface.grip * tempGrip * (1 - v.damage * 0.002);
   const slipF = Math.atan2(v.lateral + lf * v.yawRate, Math.max(speed, 2)) * sign - v.steer;
   const slipR = Math.atan2(v.lateral - lr * v.yawRate, Math.max(speed, 2)) * sign;
   const frontLimit = Math.max(1, mu * frontLoad);
@@ -101,9 +97,6 @@ export function stepVehicle(v, input = {}, dt = FIXED_STEP, weather = 'dry') {
   v.acceleration = clamp((v.forward - oldForward) / dt, -30, 30);
   v.slipping = blend > 0.5 && (Math.abs(slipF) > 0.12 || Math.abs(slipR) > 0.12 || !!input.handbrake);
   v.tireTemp = clamp(v.tireTemp + ((Math.abs(slipF) + Math.abs(slipR)) * speed * 0.8 - (v.tireTemp - 65) * 0.035) * dt, 55, 150);
-  const wearRate = 0.006 + (Math.abs(slipF)+Math.abs(slipR))*speed*0.018 +
-    brake*speed*0.0018 + (input.handbrake ? speed*0.014 : 0);
-  v.tireWear = clamp(v.tireWear-wearRate*dt, 0, 100);
   v.impact = Math.max(0, v.impact - dt * 2);
   return v;
 }

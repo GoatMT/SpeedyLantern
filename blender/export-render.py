@@ -1,21 +1,32 @@
-"""Export visible render assets from the currently opened Blender file."""
+"""Export the active Blender car project as a clean glTF render model."""
 import os
 import sys
 import bpy
 
-args = sys.argv[sys.argv.index("--") + 1:]
-if len(args) != 1:
-    raise SystemExit("Usage: blender -b asset.blend --python export-render.py -- output.glb")
-output_path = os.path.abspath(args[0])
-os.makedirs(os.path.dirname(output_path), exist_ok=True)
+
+def arguments():
+    values = sys.argv[sys.argv.index("--") + 1:]
+    if len(values) != 1:
+        raise SystemExit("Usage: blender --background input.blend --python export-render.py -- output.glb")
+    return os.path.abspath(values[0])
+
+
+output = arguments()
+os.makedirs(os.path.dirname(output), exist_ok=True)
 bpy.ops.object.select_all(action="DESELECT")
 for obj in bpy.context.scene.objects:
-    if obj.type not in {"MESH", "EMPTY"} or obj.hide_render or obj.name.startswith("COLLISION_"):
-        continue
-    obj.select_set(True)
-if not bpy.context.selected_objects:
-    raise RuntimeError("No visible render objects found in source scene.")
-bpy.ops.export_scene.gltf(filepath=output_path, export_format="GLB",
-                          use_selection=True, export_apply=True,
-                          export_animations=False, export_yup=True)
-print("Render source exported:", output_path, "objects:", len(bpy.context.selected_objects))
+    if obj.type in {"MESH", "EMPTY"} and not obj.name.startswith("COLLISION_") and obj.visible_get():
+        obj.select_set(True)
+
+selected = bpy.context.selected_objects
+if not any(obj.type == "MESH" for obj in selected):
+    raise SystemExit("The Blender file contains no visible render meshes.")
+
+bpy.ops.export_scene.gltf(
+    filepath=output,
+    export_format="GLB",
+    use_selection=True,
+    export_apply=True,
+    export_animations=False,
+)
+print(f"Rendered car model exported: {output}")

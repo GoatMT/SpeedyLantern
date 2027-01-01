@@ -12,11 +12,9 @@ import { loadCarAsset } from './showroom.js';
 import { createVehicle, stepVehicle, FIXED_STEP } from './physics/vehicle.js';
 import { FixedClock, collidePractice } from './physics/practice.js';
 import { createCircuitEnvironment, createVehicleShadow } from './circuit-scene.js';
-import { applyPaint } from './paint.js';
-import { nearestCircuit } from './physics/circuit.js';
+import { applyPaint, configurePaintMaterial } from './paint.js';
+import { nearestCircuit, BARRIER_DISTANCE } from './physics/circuit.js';
 import { createRace, tickRace, raceStandings, rivalPose, collideRivals } from './physics/race.js';
-import { DEFAULT_TRACK, getTrack } from './tracks.js';
-import { activeGamepad, readGamepad } from './gamepad.js';
 
 export function normalizeDriveSettings(value = {}) {
   return {
@@ -62,7 +60,7 @@ export function createDrive(canvas, hud, options) {
   engine.setHardwareScalingLevel(scale);
   const scene = new Scene(engine);
   scene.clearColor = new Color4(0, 0, 0, 0);
-  scene.fogMode = Scene.FOGMODE_EXP2; scene.fogDensity = options.clarity ? 0.001 : 0.0018;
+  scene.fogMode = Scene.FOGMODE_EXP2; scene.fogDensity = 0.0018;
   scene.fogColor = new Color3(0.70, 0.76, 0.78);
   const camera = new FreeCamera('chase camera', new Vector3(-108, 3.1, -0.01), scene);
   camera.minZ = 0.1; camera.maxZ = 700;
@@ -72,12 +70,15 @@ export function createDrive(canvas, hud, options) {
   const sun = new DirectionalLight('sun', new Vector3(-1, -2, 1), scene);
   sun.diffuse = new Color3(1, 0.89, 0.72);
   sun.intensity = 1.3;
-  let trackId = getTrack(options.trackId || DEFAULT_TRACK).id;
-  let environment = createCircuitEnvironment(scene, trackId), asphalt = environment.asphalt;
+  const trackId = options.trackId || 'lantern-park';
+  const environment = createCircuitEnvironment(scene, trackId);
+  const { asphalt } = environment;
+  environment.setShadowFilter(options.quality === 'high' ? 'pcss' : 'pcf');
+  environment.setParallaxQuality(options.quality);
   const root = new TransformNode('vehicle motion', scene);
   const shadow = createVehicleShadow(scene);
   const smokeMat = new StandardMaterial('tire smoke', scene);
-  smokeMat.diffuseColor = new Color3(0.65, 0.68, 0.72); smokeMat.alpha = options.clarity ? 0.14 : 0.22;
+  smokeMat.diffuseColor = new Color3(0.65, 0.68, 0.72); smokeMat.alpha = 0.22;
   const smoke = Array.from({ length: 16 }, () => {
     const mesh = MeshBuilder.CreateSphere('smoke puff', { diameter: 1, segments: 5 }, scene);
     mesh.material = smokeMat; mesh.isVisible = false;
@@ -93,29 +94,20 @@ export function createDrive(canvas, hud, options) {
   let hudTime = 0;
   const keys = new Set(), taps = new Map(), touch = new Set(), touchTaps = new Map(), clock = new FixedClock(FIXED_STEP);
   const sound = createEngineSound();
-  const cameraName = () => ['Chase', 'Close', 'Cockpit'][cameraMode];
-  function cycleCamera() {
-    cameraMode = (cameraMode + 1) % 3;
-    options.onCamera?.(cameraName());
-    return cameraName();
-  }
   const onKey = event => {
     if (event.target instanceof HTMLElement && /INPUT|SELECT|TEXTAREA|BUTTON/.test(event.target.tagName)) return;
     const fallback = { w: 'KeyW', a: 'KeyA', s: 'KeyS', d: 'KeyD', q: 'KeyQ', e: 'KeyE',
-      r: 'KeyR', c: 'KeyC', ' ': 'Space', Shift: 'ShiftLeft', Escape: 'Escape',
+      r: 'KeyR', ' ': 'Space', Shift: 'ShiftLeft', Escape: 'Escape',
       ArrowUp: 'ArrowUp', ArrowDown: 'ArrowDown', ArrowLeft: 'ArrowLeft', ArrowRight: 'ArrowRight' };
     const code = (event.code && event.code !== 'Unidentified' ? event.code : null) ||
       fallback[event.key] || fallback[String(event.key).toLowerCase()];
-    const allowed = ['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyQ','KeyE','KeyR','KeyC','Escape'];
+    const allowed = ['KeyW','KeyA','KeyS','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight','Space','ShiftLeft','ShiftRight','KeyQ','KeyE','KeyR','Escape'];
     if (!allowed.includes(code)) return;
     event.preventDefault();
     if (event.type === 'keydown') {
       if (!event.repeat) {
-        // The capture-phase Escape handler in drive-ui owns pause/resume.
-        // Leaving this branch inert avoids toggling twice when resuming.
-        if (code === 'Escape') return;
+        if (code === 'Escape') { if (!paused) options.onPause(); return; }
         if (paused) return;
-        if (code === 'KeyC') { cycleCamera(); return; }
         if (code === 'KeyQ') gearShift = -1;
         if (code === 'KeyE') gearShift = 1;
         if (code === 'KeyR') reset();
@@ -139,15 +131,12 @@ export function createDrive(canvas, hud, options) {
     const a = prefs.layout === 'arrows' ? ['ArrowUp','ArrowDown','ArrowLeft','ArrowRight'] : ['KeyW','KeyS','KeyA','KeyD'];
     const held = key => keys.has(key) || taps.has(key);
     const touched = key => touch.has(key) || touchTaps.has(key);
-    const pad = activeGamepad();
-    const analog = readGamepad(pad);
-    const digitalSteer = +(held(a[2]) || touched('left')) - +(held(a[3]) || touched('right'));
     const input = {
-      throttle: Math.max(+(held(a[0]) || touched('gas')), analog?.throttle || 0),
-      brake: Math.max(+(held(a[1]) || touched('brake')), analog?.brake || 0),
-      steer: analog?.steer || digitalSteer,
-      boost: held('ShiftLeft') || held('ShiftRight') || touched('boost') || !!analog?.boost,
-      handbrake: held('Space') || touched('handbrake') || !!analog?.handbrake,
+      throttle: +(held(a[0]) || touched('gas')),
+      brake: +(held(a[1]) || touched('brake')),
+      steer: +(held(a[2]) || touched('left')) - +(held(a[3]) || touched('right')),
+      boost: held('ShiftLeft') || held('ShiftRight') || touched('boost'),
+      handbrake: held('Space') || touched('handbrake'),
       manual: prefs.gearbox === 'manual', shift: gearShift
     };
     for (const [key, steps] of taps) {
@@ -165,14 +154,14 @@ export function createDrive(canvas, hud, options) {
         if (paused) return;
         if (mode === 'race' && race.countdown > 0) { tickRace(race, vehicle, dt); return; }
         stepVehicle(vehicle, readInput(), dt, prefs.weather);
-        collidePractice(vehicle, trackId);
+        collidePractice(vehicle);
         if (mode === 'race') {
           collideRivals(race, vehicle);
           tickRace(race, vehicle, dt);
           if (race.finished) {
             paused = true;
             options.onFinish?.({ position: raceStandings(race).findIndex(r => r.player)+1,
-              elapsed: race.elapsed, total: race.rivals.length+1, trackId });
+              elapsed: race.elapsed, total: race.rivals.length+1 });
           }
         }
       });
@@ -184,7 +173,7 @@ export function createDrive(canvas, hud, options) {
     root.setEnabled(cameraMode !== 2);
     shadow.isVisible = cameraMode !== 2;
     for (let i = 0; i < rivals.length; i++) {
-      const { node } = rivals[i], rival = race.rivals[i], pose = rivalPose(rival, trackId);
+      const { node } = rivals[i], rival = race.rivals[i], pose = rivalPose(rival);
       node.setEnabled(mode === 'race');
       node.position.set(pose.x, 0.025, pose.z);
       node.rotation.y = Math.PI-pose.heading;
@@ -196,7 +185,7 @@ export function createDrive(canvas, hud, options) {
     const dt = Math.min(engine.getDeltaTime()/1000, 0.05);
     if (!paused && vehicle.slipping && prefs.weather === 'dry') {
       smokeTime += dt;
-      if (smokeTime > (options.clarity ? 0.085 : 0.045)) {
+      if (smokeTime > 0.045) {
         smokeTime = 0;
         const particle = smoke[puff++ % smoke.length];
         particle.life = 0.7;
@@ -220,9 +209,8 @@ export function createDrive(canvas, hud, options) {
     camera.position = Vector3.Lerp(camera.position, desired, 1-Math.exp(-9*dt));
     // Keep the chase camera inside the guardrails when the car runs wide.
     const cameraTrack = nearestCircuit(camera.position.x, camera.position.z, trackId);
-    const barrierDistance = getTrack(trackId).barrierDistance;
-    if (cameraTrack.distance > barrierDistance-1) {
-      const scale = (barrierDistance-1)/cameraTrack.distance;
+    if (cameraTrack.distance > BARRIER_DISTANCE-1) {
+      const scale = (BARRIER_DISTANCE-1)/cameraTrack.distance;
       camera.position.x = cameraTrack.x+(camera.position.x-cameraTrack.x)*scale;
       camera.position.z = cameraTrack.z+(camera.position.z-cameraTrack.z)*scale;
     }
@@ -233,7 +221,6 @@ export function createDrive(canvas, hud, options) {
     if (hudTime < 0.1) return;
     hudTime = 0;
     options.onTelemetry?.({ speed: Math.abs(vehicle.forward)*3.6, steer: Math.abs(vehicle.steer),
-      tireWear: vehicle.tireWear,
       progress: nearestCircuit(vehicle.x, vehicle.z, trackId).progress,
       race: mode === 'race' ? { countdown: Math.ceil(race.countdown),
         lap: Math.min(race.laps, Math.floor(race.playerDistance/race.lapLength)+1),
@@ -244,7 +231,6 @@ export function createDrive(canvas, hud, options) {
     hud.querySelector('[data-hud=rpm]').textContent = Math.round(vehicle.rpm);
     hud.querySelector('[data-hud=damage]').textContent = Math.round(vehicle.damage) + '%';
     hud.querySelector('[data-hud=temp]').textContent = Math.round(vehicle.tireTemp) + '°C';
-    hud.querySelector('[data-hud=wear]').textContent = Math.round(vehicle.tireWear) + '%';
     hud.querySelector('[data-hud=boost]').style.width = vehicle.boost + '%';
     hud.querySelector('[data-hud=surface]').textContent = vehicle.slipping ? 'TIRE SLIP' : prefs.weather === 'wet' ? 'WET' : 'DRY';
   }
@@ -254,10 +240,11 @@ export function createDrive(canvas, hud, options) {
     asphalt.diffuseColor = wet ? new Color3(0.15, 0.18, 0.21) : new Color3(0.24, 0.25, 0.26);
     asphalt.specularColor = wet ? new Color3(0.55, 0.60, 0.68) : new Color3(0.08, 0.08, 0.08);
     asphalt.specularPower = wet ? 64 : 16;
+    if (asphalt.reflectionTexture) asphalt.reflectionTexture.level = wet ? 0.28 : 0.07;
   }
   applyWeather();
   const ready = (async () => {
-    const url = new URL(`${import.meta.env.BASE_URL}models/${options.car}.glb`, document.baseURI).href;
+    const url = new URL(`${import.meta.env.BASE_URL}models/optimized/${options.car}.lod0.glb`, document.baseURI).href;
     const asset = await loadCarAsset(scene, url);
     if (disposed) { asset.dispose(); return; }
     container = asset; container.addAllToScene();
@@ -269,12 +256,14 @@ export function createDrive(canvas, hud, options) {
       for (const child of copies.rootNodes) {
         child.parent = node;
         for (const mesh of [child, ...child.getChildMeshes()]) {
+          if (mesh.material) environment.addShadowCaster(mesh);
           const mat = mesh.material;
           if (!mat || !/paint/i.test(mat.name)) continue;
           if (!paints.has(mat)) {
             const tinted = mat.clone('rival paint '+i);
             if (tinted.albedoColor) tinted.albedoColor = new Color3(...colors[i]);
             if (tinted.diffuseColor) tinted.diffuseColor = new Color3(...colors[i]);
+            configurePaintMaterial(tinted, scene);
             paints.set(mat, tinted); rivalMaterials.push(tinted);
           }
           mesh.material = paints.get(mat);
@@ -283,7 +272,8 @@ export function createDrive(canvas, hud, options) {
       rivals.push({ node, copies });
     }
     const nodes = [...container.transformNodes, ...container.meshes];
-    applyPaint(nodes, options.paint);
+    for (const mesh of container.meshes) environment.addShadowCaster(mesh);
+    applyPaint(nodes, options.paint, scene);
     for (const node of nodes.filter(n => !n.parent)) node.parent = root;
     wheels = nodes.filter(n => n.name.startsWith('WHEEL_'));
     steering = nodes.filter(n => n.name.startsWith('STEER_F'));
@@ -293,16 +283,7 @@ export function createDrive(canvas, hud, options) {
   return {
     ready, reset,
     updateRaceOptions(value) { Object.assign(raceOptions, value); },
-    setTrack(value) {
-      const next = getTrack(value).id;
-      if (next === trackId) return getTrack(next);
-      trackId = next; raceOptions.trackId = next;
-      environment.dispose();
-      environment = createCircuitEnvironment(scene, trackId); asphalt = environment.asphalt;
-      applyWeather(); reset();
-      return getTrack(next);
-    },
-    cycleCamera,
+    cycleCamera() { cameraMode = (cameraMode+1)%3; return ['Chase', 'Close', 'Cockpit'][cameraMode]; },
     setMode(value) { mode = value === 'free' ? 'free' : 'race'; reset(); },
     setPaused(value) {
       paused = value; keys.clear(); taps.clear(); touch.clear(); touchTaps.clear(); clock.reset();
@@ -318,10 +299,9 @@ export function createDrive(canvas, hud, options) {
       window.removeEventListener('keydown', onKey); window.removeEventListener('keyup', onKey);
       window.removeEventListener('blur', blur); window.removeEventListener('resize', resize);
       sound.dispose();
-      environment.dispose();
       for (const rival of rivals) { rival.copies.dispose(); rival.node.dispose(); }
       for (const mat of rivalMaterials) mat.dispose();
-      container?.dispose(); scene.dispose(); engine.dispose();
+      container?.dispose(); environment.dispose(); scene.dispose(); engine.dispose();
     }
   };
 }

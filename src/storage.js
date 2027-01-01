@@ -47,14 +47,7 @@ export async function saveProgress(data) {
 }
 
 export async function clearProgress() {
-  let cleared = false;
-  try {
-    await transact('readwrite', store => store.delete('current'));
-    cleared = true;
-  } catch { /* Try the fallback store below. */ }
-  try {
-    localStorage.removeItem(FALLBACK_KEY);
-    cleared = localStorage.getItem(FALLBACK_KEY) === null || cleared;
-  } catch { /* IndexedDB may still have been cleared. */ }
-  if (!cleared) throw new Error('This browser could not remove its local save.');
+  try { await transact('readwrite', store => store.delete('current')); }
+  catch { /* Clear the fallback even when IndexedDB is unavailable. */ }
+  try { localStorage.removeItem(FALLBACK_KEY); } catch { /* Storage may be disabled. */ }
 }

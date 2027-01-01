@@ -1,61 +1,68 @@
-"""Export a low-complexity collision proxy from a Blender asset file.
-
-Objects prefixed COLLISION_ are treated as artist-authored proxies. If none
-exist, a single conservative bounds box is generated for the current vehicle.
-Visual scans are never included in the collision GLB.
-"""
+"""Export a conservative collision proxy as a separate, render-free GLB."""
 import os
 import sys
 import bpy
 from mathutils import Vector
 
-args = sys.argv[sys.argv.index("--") + 1:]
-if len(args) != 1:
-    raise SystemExit("Usage: blender -b asset.blend --python export-collision.py -- output.glb")
-output_path = os.path.abspath(args[0])
-os.makedirs(os.path.dirname(output_path), exist_ok=True)
-depsgraph = bpy.context.evaluated_depsgraph_get()
-proxies = [obj for obj in bpy.context.scene.objects
-           if obj.type == "MESH" and obj.name.startswith("COLLISION_")]
-vertices, faces = [], []
 
-def append_mesh(obj):
+def arguments():
+    values = sys.argv[sys.argv.index("--") + 1:]
+    if len(values) != 1:
+        raise SystemExit("Usage: blender --background input.blend --python export-collision.py -- collision.glb")
+    return os.path.abspath(values[0])
+
+
+output = arguments()
+os.makedirs(os.path.dirname(output), exist_ok=True)
+authored = [
+    obj for obj in bpy.context.scene.objects
+    if obj.type == "MESH" and obj.name.startswith("COLLISION_") and obj.visible_get()
+]
+if authored:
+    bpy.ops.object.select_all(action="DESELECT")
+    for obj in authored:
+        obj.select_set(True)
+    bpy.ops.export_scene.gltf(
+        filepath=output,
+        export_format="GLB",
+        use_selection=True,
+        export_apply=True,
+        export_animations=False,
+    )
+    print(f"Authored collision meshes exported: {output}")
+    raise SystemExit(0)
+
+depsgraph = bpy.context.evaluated_depsgraph_get()
+points = []
+for obj in bpy.context.scene.objects:
+    if obj.type != "MESH" or obj.name.startswith("COLLISION_") or not obj.visible_get():
+        continue
     evaluated = obj.evaluated_get(depsgraph)
     mesh = evaluated.to_mesh()
-    start = len(vertices)
-    matrix = evaluated.matrix_world
-    vertices.extend(tuple(matrix @ vertex.co) for vertex in mesh.vertices)
-    faces.extend(tuple(start + index for index in poly.vertices) for poly in mesh.polygons)
-    evaluated.to_mesh_clear()
+    try:
+        points.extend(evaluated.matrix_world @ vertex.co for vertex in mesh.vertices)
+    finally:
+        evaluated.to_mesh_clear()
 
-if proxies:
-    for obj in proxies:
-        append_mesh(obj)
-else:
-    points = []
-    for obj in bpy.context.scene.objects:
-        if obj.type != "MESH" or obj.hide_render or obj.name.startswith("COLLISION_"):
-            continue
-        points.extend(obj.matrix_world @ Vector(corner) for corner in obj.bound_box)
-    if not points:
-        raise RuntimeError("No render meshes or COLLISION_ meshes found in source scene.")
-    low = [min(point[axis] for point in points) for axis in range(3)]
-    high = [max(point[axis] for point in points) for axis in range(3)]
-    vertices = [(low[0],low[1],low[2]),(high[0],low[1],low[2]),
-                (high[0],high[1],low[2]),(low[0],high[1],low[2]),
-                (low[0],low[1],high[2]),(high[0],low[1],high[2]),
-                (high[0],high[1],high[2]),(low[0],high[1],high[2])]
-    faces = [(0,1,2,3),(4,7,6,5),(0,4,5,1),(1,5,6,2),(2,6,7,3),(4,0,3,7)]
+if not points:
+    raise SystemExit("The Blender file contains no visible render geometry to bound.")
 
-mesh = bpy.data.meshes.new("Collision proxy mesh")
-mesh.from_pydata(vertices, [], faces)
-mesh.update()
-proxy = bpy.data.objects.new("COLLISION_PROXY", mesh)
-bpy.context.scene.collection.objects.link(proxy)
-bpy.ops.object.select_all(action="DESELECT")
-proxy.select_set(True)
-bpy.context.view_layer.objects.active = proxy
-bpy.ops.export_scene.gltf(filepath=output_path, export_format="GLB",
-                          use_selection=True, export_apply=True,
-                          export_animations=False, export_yup=True)
-print("Collision proxy exported:", output_path, "vertices:", len(vertices), "faces:", len(faces))
+minimum = Vector(tuple(min(point[axis] for point in points) for axis in range(3)))
+maximum = Vector(tuple(max(point[axis] for point in points) for axis in range(3)))
+size = maximum - minimum
+center = (minimum + maximum) * 0.5
+bpy.ops.object.select_all(action="SELECT")
+bpy.ops.object.delete(use_global=False)
+bpy.ops.mesh.primitive_cube_add(size=1, location=center)
+proxy = bpy.context.object
+proxy.name = "COLLISION_vehicle"
+proxy.dimensions = size
+bpy.ops.object.transform_apply(location=False, rotation=False, scale=True)
+bpy.ops.export_scene.gltf(
+    filepath=output,
+    export_format="GLB",
+    use_selection=True,
+    export_apply=True,
+    export_animations=False,
+)
+print(f"Separate collision proxy exported: {output}")

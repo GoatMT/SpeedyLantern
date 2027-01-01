@@ -100,14 +100,27 @@ The repository checks can be run locally with `npm test`, `npm run build` and `n
 - `public/models/` contains the GLB exports. Editable projects live in `blender/cars/`.
 - `tests/` contains automated simulation, asset, career and storage checks.
 
+## 3D asset pipeline
+
+`npm run assets:build` uses Blender 5.3+ to export each source car twice: a render model and a separate collision proxy. glTF Transform then builds LOD0–LOD3 with Meshopt compression and quantized vertex attributes. The game loads the compressed LOD0 model through a local Meshopt decoder, so the runtime does not fetch its decoder from a CDN. The other LODs are generated and validated for future distance based selection.
+
+On engines with CSM support, each venue uses three stabilized cascades with a 420 m shadow distance, depth and normal bias, and camera-frustum caster culling. PCF is used at Auto/Low quality; High selects PCSS. Engines without CSM support keep the scene running without the cascade pass.
+
+To add imported or photogrammetry assets, save Blender projects under `blender/assets/<category>/`. The same build command recursively processes every `.blend` file there and writes matching render LODs and separate collision proxies under `public/models/optimized/assets/` and `public/models/collision/assets/`.
+
+The current three car sources are authored Blender models; this repository does not yet contain photoscanned car, tree or rock source files. Current GLBs also have no image textures, so there is no texture data to convert to KTX2. When textured scan assets are added, install KTX-Software 4.4+ so `ktx` is on `PATH`, then use `npm run assets:build:ktx2` to encode their textures as KTX2.
+
+Collision output is separate from render geometry. Deliberately authored visible meshes prefixed `COLLISION_` are exported alone; when none exist, the pipeline makes a conservative bounds box.
+
 ## Regenerate assets
 
-With Blender 4.5 or later, run these commands from the project folder, replacing the executable path.
+With Blender 5.3 or later, run these commands from the project folder, replacing the executable path.
 
 ```powershell
 & "C:\path\to\blender.exe" --background --python-exit-code 1 --python blender/create_cars.py -- (Get-Location).Path
 & "C:\path\to\blender.exe" --background --python-exit-code 1 --python blender/create_gt.py -- (Get-Location).Path
 & "C:\path\to\blender.exe" --background --python-exit-code 1 --python blender/render_thumbnails.py -- (Get-Location).Path
+npm run assets:build
 ```
 
 These scripts replace generated Blender projects and GLB exports. Preserve any manual edits before regenerating.

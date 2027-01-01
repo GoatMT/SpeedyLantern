@@ -19,8 +19,7 @@ test('invalid driver names are rejected', () => {
 
 test('settings are normalized to supported values', () => {
   assert.deepEqual(normalizeSettings({ quality: 'unknown', motion: false }), {
-    quality: 'auto', clarity: false, motion: false, sound: true
+    quality: 'auto', motion: false, sound: true
   });
   assert.equal(normalizeSettings({ quality: 'high' }).quality, 'high');
-  assert.equal(normalizeSettings({ clarity: true }).clarity, true);
 });
